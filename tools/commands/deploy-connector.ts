@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import {
@@ -17,9 +17,10 @@ import { readEnvFile } from '../helpers/env-file.ts';
 
 /**
  * Installs the staged connector in the project, or redeploys the existing deployment with the connector's current
- * tag, configured with the values in `punchout/.env`, and waits until Connect reports it deployed.
+ * tag, configured with the values of an env file, `punchout/.env` by default, and waits until Connect reports it
+ * deployed.
  *
- * Usage: npm run deploy-connector -- [--timeout <seconds>]
+ * Usage: npm run deploy-connector -- [--env-file <path>] [--timeout <seconds>]
  */
 
 const APPLICATION_NAME = 'punchout';
@@ -55,7 +56,7 @@ export type DeploymentSettings = {
  * Runs the command.
  */
 const main = async (): Promise<void> => {
-  const { timeoutSeconds } = readArguments();
+  const { envFilePath, timeoutSeconds } = readArguments();
   const config = readToolsConfig([
     'CONNECT_REGION',
     'CONNECT_PROJECT_KEY',
@@ -78,7 +79,7 @@ const main = async (): Promise<void> => {
     configuration: buildApplicationConfiguration(
       readFileSync(CONNECT_YAML_PATH, 'utf8'),
       APPLICATION_NAME,
-      readEnvFile(SERVICE_ENV_PATH),
+      readEnvFile(envFilePath),
     ),
   };
 
@@ -95,12 +96,27 @@ const main = async (): Promise<void> => {
 /**
  * Reads the command-line arguments.
  *
- * @returns how many seconds to wait for the deployment, 900 by default.
+ * @param args the arguments, without node and the script.
+ * @returns the env file with the deployment's configuration, `punchout/.env` by default or a path relative to the
+ * working directory, and how many seconds to wait for the deployment, 900 by default.
  */
-const readArguments = (): { timeoutSeconds: number } => {
-  const { values } = parseArgs({ options: { timeout: { type: 'string', default: '900' } } });
+export const readArguments = (
+  args: string[] = process.argv.slice(2),
+): { envFilePath: string; timeoutSeconds: number } => {
+  const { values } = parseArgs({
+    args,
+    options: {
+      'env-file': { type: 'string' },
+      timeout: { type: 'string', default: '900' },
+    },
+  });
 
-  return { timeoutSeconds: Number(values.timeout) };
+  const envFile = values['env-file'];
+
+  return {
+    envFilePath: envFile ? resolve(process.cwd(), envFile) : SERVICE_ENV_PATH,
+    timeoutSeconds: Number(values.timeout),
+  };
 };
 
 /**

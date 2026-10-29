@@ -53,7 +53,7 @@ describe('createOrUpdateConnector', () => {
           description: "Connects a merchant's B2B site to TradeCentric for PunchOut",
           creator: { email: 'dev@acme.test' },
           repository: { url: 'git@github.com:acme/repo.git', tag: 'v0.2.0' },
-          privateProjects: ['demo'],
+          privateProjects: ['europe-west1.gcp:demo'],
           supportedRegions: ['europe-west1.gcp'],
         },
       },

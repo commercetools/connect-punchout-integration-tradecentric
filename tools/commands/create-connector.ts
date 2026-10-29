@@ -117,7 +117,7 @@ const createConnector = (api: ConnectApi, settings: ConnectorSettings): Promise<
     description: CONNECTOR_DESCRIPTION,
     creator: { email: settings.creatorEmail },
     repository: settings.repository,
-    privateProjects: [settings.projectKey],
+    privateProjects: [`${settings.region}:${settings.projectKey}`],
     supportedRegions: [settings.region],
   });
 

@@ -19,7 +19,6 @@ export const fakeLogger = (): Logger => ({ debug: vi.fn(), info: vi.fn(), warn: 
  */
 export const fakePunchoutGatewayService = (): PunchoutGatewayService => ({
   sendCartTransfer: vi.fn(),
-  sendPurchaseOrderAck: vi.fn(),
 });
 
 /**

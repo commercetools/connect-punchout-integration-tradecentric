@@ -3,7 +3,6 @@ import { loadTradeCentricConfig } from '@tradecentric/tradecentric.config.js';
 const configFor = (env: Record<string, string>) =>
   loadTradeCentricConfig({
     TRADECENTRIC_INBOUND_API_KEY: 'tradecentric-api-key-0123456789abcdef',
-    TRADECENTRIC_OUTBOUND_API_KEY: 'confirmation-key',
     ...env,
   });
 

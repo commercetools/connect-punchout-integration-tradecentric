@@ -2,7 +2,6 @@ import type { CommercetoolsClient } from '@core/clients/commercetools/commerceto
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import type { MerchantClient } from '@core/clients/merchant.client.js';
 import type { CoreConfig } from '@core/config/config.js';
-import type { PurchaseOrderAckBody } from '@core/dtos/purchase-order.dto.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
 import { ErrorNotFound, ErrorNotImplemented, ErrorPunchoutRefused } from '@core/libs/errors/app.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
@@ -22,8 +21,8 @@ export type PunchoutServiceDependencies = {
 };
 
 /**
- * The PunchOut flow: the four steps of the README, whichever gateway is on the other side. The gateway's routes call
- * `createPunchoutSession` and `createPurchaseOrder`; the punchout session and purchase order routes call the rest.
+ * The PunchOut flow: the three steps of the README, whichever gateway is on the other side. The gateway's routes call
+ * `createPunchoutSession` and `createPurchaseOrder`; the punchout session routes call the rest.
  */
 export class PunchoutService {
   /**
@@ -126,13 +125,6 @@ export class PunchoutService {
    */
   async createPurchaseOrder(_order: PurchaseOrder): Promise<{ orderId: string }> {
     throw new ErrorNotImplemented('purchase order');
-  }
-
-  /**
-   * Step 4: sends the merchant's acknowledgment of a purchase order to the gateway.
-   */
-  async createPurchaseOrderAck(_purchaseOrderId: string, _ack: PurchaseOrderAckBody): Promise<void> {
-    throw new ErrorNotImplemented('purchase order ack');
   }
 }
 

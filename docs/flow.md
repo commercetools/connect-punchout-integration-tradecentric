@@ -1,6 +1,6 @@
 # The PunchOut flow, step by step
 
-This page details the four steps the connector takes part in, who calls whom and what each call carries. The README gives the overview; the RFC "[B2B] Support PunchOut through connectors" explains why the work is split this way.
+This page details the three steps the connector takes part in, who calls whom and what each call carries. The README gives the overview; the RFC "[B2B] Support PunchOut through connectors" explains why the work is split this way.
 
 Throughout, the **merchant system** means the merchant's B2B site and backend together, since every merchant splits that work in its own way. Every call from the merchant system to the connector carries `x-api-key: <MERCHANT_INBOUND_API_KEY>`, every call from TradeCentric carries `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`, and every call from the connector to the merchant system is signed with `MERCHANT_OUTBOUND_HMAC_KEY` (see [Security](#security)).
 
@@ -84,25 +84,6 @@ sequenceDiagram
 
 TradeCentric retries a purchase order with the same `order_request_id`, which reaches the merchant system as `externalId`, so the merchant can recognise a retry.
 
-## Step 4: purchase order acknowledgment
-
-The goal is for the merchant to confirm the purchase order line by line, and to report any change before it ships: a line out of stock, delayed or that it cannot supply. The step starts on the merchant's side, whenever its systems know the answer.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant M as Merchant system
-    participant C as Connector
-    participant TC as TradeCentric
-    participant EP as E-procurement system
-
-    M->>C: POST /purchase-orders/{id}/acks (status per line)
-    C->>TC: POST /gateway/order/confirm (apikey in the body)
-    TC-->>C: { result, errors }
-    C-->>M: 202 Accepted
-    TC->>EP: Order confirmation
-```
-
 ## Security
 
 | Connection | Credential |
@@ -110,6 +91,5 @@ sequenceDiagram
 | TradeCentric to connector | `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`, the header configured on the TradeCentric connection |
 | Merchant system to connector | `x-api-key: <MERCHANT_INBOUND_API_KEY>` |
 | Connector to merchant system | `x-punchout-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` with `MERCHANT_OUTBOUND_HMAC_KEY` |
-| Connector to TradeCentric | the `apikey` TradeCentric issued (`TRADECENTRIC_OUTBOUND_API_KEY`), in the body |
 
 The merchant system checks the signature over the exact bytes it received and refuses a timestamp older than a few minutes. `verifySignature` in `punchout/src/core/libs/security/authentication/hmac.ts` is the reference implementation.

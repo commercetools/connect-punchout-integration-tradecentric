@@ -1,4 +1,4 @@
-import { GeneratedKey, IssuedSecret, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
+import { GeneratedKey, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
 import Type from 'typebox';
 
@@ -8,7 +8,6 @@ import Type from 'typebox';
 const TradeCentricEnvironmentSchema = Type.Object({
   TRADECENTRIC_API_URL: SecureUrl({ default: 'https://connect.tradecentric.com' }),
   TRADECENTRIC_INBOUND_API_KEY: GeneratedKey(),
-  TRADECENTRIC_OUTBOUND_API_KEY: IssuedSecret(),
   TRADECENTRIC_TIMEOUT_MS: Milliseconds(30_000),
 });
 
@@ -27,12 +26,6 @@ export type TradeCentricConfig = {
    */
   inboundApiKey: string;
 
-  /**
-   * The `apikey` TradeCentric issued for the supplier account, sent in the body of every call that needs it, such as
-   * confirmations.
-   */
-  outboundApiKey: string;
-
   timeoutMs: number;
 };
 
@@ -48,7 +41,6 @@ export const loadTradeCentricConfig = (env: Environment = process.env): TradeCen
   return {
     apiUrl: variables.TRADECENTRIC_API_URL,
     inboundApiKey: variables.TRADECENTRIC_INBOUND_API_KEY,
-    outboundApiKey: variables.TRADECENTRIC_OUTBOUND_API_KEY,
     timeoutMs: variables.TRADECENTRIC_TIMEOUT_MS,
   };
 };

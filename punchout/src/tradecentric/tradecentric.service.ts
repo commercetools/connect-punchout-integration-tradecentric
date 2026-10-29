@@ -1,7 +1,7 @@
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
-import { ErrorInvalidInput, ErrorNotImplemented } from '@core/libs/errors/app.error.js';
+import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
 import type { PunchoutService } from '@core/services/punchout.service.js';
-import type { CartTransfer, PunchoutSession, PurchaseOrderAck } from '@core/services/types/punchout.type.js';
+import type { CartTransfer, PunchoutSession } from '@core/services/types/punchout.type.js';
 import type { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
 import { convertPunchoutSessionDraft } from '@tradecentric/converters/punchout-session.converter.js';
 import { convertPurchaseOrder } from '@tradecentric/converters/purchase-order.converter.js';
@@ -11,11 +11,6 @@ import type { SetupRequestDto, SetupResponseDto } from '@tradecentric/dtos/setup
 
 export type TradeCentricServiceOptions = {
   tradeCentricClient: TradeCentricClient;
-
-  /**
-   * The `apikey` TradeCentric issued, sent in the body of every acknowledgment.
-   */
-  outboundApiKey: string;
 
   /**
    * Core's PunchOut service, which the requests TradeCentric sends are handed to. It is read when a request arrives,
@@ -30,7 +25,7 @@ export type TradeCentricServiceOptions = {
  */
 export class TradeCentricService implements PunchoutGatewayService {
   /**
-   * @param options the TradeCentric client, the key of its acknowledgments and core's PunchOut service.
+   * @param options the TradeCentric client and core's PunchOut service.
    */
   constructor(private readonly options: TradeCentricServiceOptions) {}
 
@@ -74,12 +69,5 @@ export class TradeCentricService implements PunchoutGatewayService {
     );
 
     return { redirectUrl: response.redirect_url };
-  }
-
-  /**
-   * Sends the acknowledgment as TradeCentric's purchase order acknowledgment.
-   */
-  async sendPurchaseOrderAck(_ack: PurchaseOrderAck): Promise<void> {
-    throw new ErrorNotImplemented('TradeCentric purchase order acknowledgment');
   }
 }

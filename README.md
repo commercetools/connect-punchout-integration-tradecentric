@@ -29,9 +29,6 @@ sequenceDiagram
     EP->>TC: Approved purchase order
     TC->>C: POST /tradecentric/purchase-orders
     C->>M: Validate and create the order (signed)
-    Note over R,M: 4. Acknowledgment
-    M->>C: POST /purchase-orders/{id}/acks
-    C->>TC: Order confirmation
 ```
 
 [docs/flow.md](docs/flow.md) details every step with its own diagram, payloads and credentials.
@@ -44,7 +41,6 @@ sequenceDiagram
 | TradeCentric | `POST /tradecentric/purchase-orders` | Deliver a purchase order; answers `{ order_id }` |
 | Merchant system | `GET /punchout-sessions/{id}` | Read the session at the start URL |
 | Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Send the cart back; answers `{ redirectUrl }` |
-| Merchant system | `POST /purchase-orders/{id}/acks` | Confirm a purchase order line by line |
 | Anyone | `GET /health` | Liveness |
 
 TradeCentric's routes answer in TradeCentric's formats; the merchant API answers errors in the commercetools error format.
@@ -64,7 +60,6 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
-| `TRADECENTRIC_OUTBOUND_API_KEY` | yes | The `apikey` TradeCentric issued for the supplier account, sent in the body of confirmations |
 
 Every URL must be HTTPS, except `http://localhost` for local development, and the keys the connector generates must be at least 32 base64url characters. The connector refuses to start otherwise and names the variables at fault, never their values.
 

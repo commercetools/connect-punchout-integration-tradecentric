@@ -1,4 +1,4 @@
-import { ErrorInvalidInput, ErrorNotImplemented } from '@core/libs/errors/app.error.js';
+import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
 import { aPunchoutService } from '@tests/helpers/server.helper.js';
 import { aPurchaseOrder, aSandboxSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
@@ -35,7 +35,6 @@ const service = () => {
 
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: client,
-    outboundApiKey: 'confirmation-key',
     punchoutService: () => punchoutService,
   });
 
@@ -124,24 +123,5 @@ describe('TradeCentricService.sendCartTransfer', () => {
     expect(answer).toEqual({
       redirectUrl: 'https://connect.tradecentric.com/gateway/link/return/id/ABCD1234efg567?redirect=1',
     });
-  });
-});
-
-describe('TradeCentricService.sendPurchaseOrderAck', () => {
-  test('it should not send acknowledgments yet', async () => {
-    // Arrange
-    const { service: tradecentric } = service();
-
-    // Act
-    const act = tradecentric.sendPurchaseOrderAck({
-      externalId: '12345678',
-      poNumber: 'PO-123',
-      orderId: 'order-1',
-      status: 'accepted',
-      lines: [],
-    });
-
-    // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorNotImplemented);
   });
 });

@@ -2,7 +2,38 @@
 
 A commercetools Connect connector that lets a merchant's B2B site sell through PunchOut, with TradeCentric as the PunchOut gateway between the merchant and its buyers' e-procurement systems (SAP Ariba, Coupa and others).
 
+## Architecture
+
+```mermaid
+flowchart LR
+    R([Requisitioner])
+    EP[E-procurement system<br/>SAP Ariba, Coupa…]
+    TC[TradeCentric<br/>PunchOut gateway]
+    C[PunchOut connector<br/>commercetools Connect]
+    M[Merchant system<br/>B2B site and backend]
+    CT[(commercetools)]
+
+    R -- shops --> EP
+    EP -- cXML / OCI --> TC
+    TC -- setup request, purchase order --> C
+    C -- return cart --> TC
+    R -- browses in punchout mode --> M
+    M -- session, cart transfer --> C
+    C -. hooks, optional .-> M
+    C -- sessions, customers, carts, orders --> CT
+    M -- customers, carts --> CT
+```
+
+- **Requisitioner.** The buyer's employee who shops. They start in their company's e-procurement system and end up on the merchant site.
+- **E-procurement system.** Where the buyer's company approves purchases. It speaks cXML or OCI.
+- **TradeCentric.** Translates between the e-procurement systems and the connector, so the merchant integrates once for all of its buyers.
+- **Connector.** This repository. It speaks TradeCentric's JSON on one side and offers the merchant a small API on the other, and it does the work in commercetools that every merchant needs.
+- **Merchant system.** The merchant's B2B site and backend. It signs the buyer in, shows the site in punchout mode, and can customise the flow through hooks.
+- **commercetools.** Where the session, the customer, the cart and the order live.
+
 ## Flow
+
+The flow has three steps. Calls in an `opt` box happen only when the merchant configures that [hook](#hooks).
 
 ```mermaid
 sequenceDiagram
@@ -19,6 +50,10 @@ sequenceDiagram
     EP->>TC: Setup request
     TC->>C: POST /tradecentric/punchout-sessions
     C->>CT: Find the customer by the buyer's email
+    opt MERCHANT_BUYER_URL
+        C->>M: Buyer hook
+        M-->>C: Customer to use, or a refusal
+    end
     C->>CT: Create the session
     C-->>TC: start_url on the merchant site
     R->>M: Browser opens the start URL
@@ -39,14 +74,78 @@ sequenceDiagram
     C->>CT: Find an order with the same purchase order number
     C->>CT: Find the customer and its business unit
     C->>CT: Create the cart from the purchase order lines
-    C->>M: Validate the cart (signed)
-    M->>CT: Check prices, stock and rules
-    M-->>C: Accepted, or refused with a message
+    opt MERCHANT_ORDER_URL
+        C->>M: Order hook
+        M->>CT: Adjust the cart if needed
+        M-->>C: Order number, or a refusal
+    end
     C->>CT: Create the order from the cart
-    C-->>TC: order_id, or the refusal
+    C-->>TC: Order number, or the refusal
 ```
 
-[docs/flow.md](docs/flow.md) details every step with its own diagram, payloads and credentials.
+### 1. Create the punchout session
+
+The goal is to sign the requisitioner into the merchant site in punchout mode, as a known buyer of their company. TradeCentric sends only what the buyer's e-procurement system chose to send, which is sometimes not even an email.
+
+The connector looks for the commercetools customer with the buyer's email. If no customer is found and no hook decides otherwise, the connector refuses the buyer the way TradeCentric expects, with `400 { "start_url": "<MERCHANT_ERROR_URL>?error=unknown_buyer", "message": "…" }`. TradeCentric then sends the requisitioner to the merchant's error page. When no email came at all, the error is `missing_buyer_email`. This is the only moment to refuse a buyer cleanly, because afterwards the requisitioner is already on the site.
+
+The session lives in the commercetools Session API for one hour. The start URL carries its id as `?session=<id>`, and the merchant site reads it with `GET /punchout-sessions/{id}` to sign the customer in.
+
+### 2. Transfer the cart
+
+The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the lines to the connector, which sends them to TradeCentric and answers with the URL to redirect the browser to.
+
+Every line carries the merchant's `lineId`. It comes back on the purchase order line, so the order can be matched to the cart.
+
+### 3. Purchase order
+
+The goal is to turn the approved purchase order into an order. It arrives hours or days later, server to server, with nobody on the site. It does not always match the transferred cart either, because the buyer's company can change quantities, remove lines or merge carts before approving.
+
+The connector builds a cart from the purchase order for the buyer's customer and business unit, and creates the order from it. The order keeps TradeCentric's `po_order_id` as its `purchaseOrderNumber`. TradeCentric can deliver the same purchase order again when it retries, so the connector first looks for an order with that purchase order number. If it finds one, it answers with that order instead of creating a second one.
+
+## Hooks
+
+A hook is a call from the connector to the merchant system at a point where a merchant may want its own logic. Every hook is optional: it is enabled by setting its URL, and without it the connector goes on with its own result.
+
+All hooks follow the same contract:
+
+- The request carries what the connector has already resolved.
+- A `200` answer carries the value to use. It can be the connector's own value or a different one.
+- A `4xx` answer with `{ "message": "…" }` refuses the operation.
+
+When a merchant needs to change something in commercetools, such as the cart, it does so with its own API client before answering. The hook only returns the decision, never whole objects.
+
+### Buyer hook
+
+Called in step 1, after the connector has looked for the customer, at `MERCHANT_BUYER_URL`. Use it to accept buyers without a matching customer, for example by assigning a generic customer of their company, or to refuse buyers on your own rules.
+
+```jsonc
+// Request
+{
+  "buyer": { "email": "jane@buyer.example", "firstName": "Jane", "lastName": "Doe", "organisationId": "…" },
+  "customerId": "6370…"   // null when no customer has that email
+}
+
+// Answer
+{ "customerId": "6370…" }
+```
+
+### Order hook
+
+Called in step 3, after the connector has built the cart and before it creates the order, at `MERCHANT_ORDER_URL`. Use it to check prices, stock and your own rules, to adjust the cart, and to give the order your own number.
+
+```jsonc
+// Request
+{
+  "cartId": "…",
+  "purchaseOrder": { "poOrderId": "…", "lines": [ … ] }
+}
+
+// Answer: orderNumber is optional
+{ "orderNumber": "SO-2026-004512" }
+```
+
+After the answer, the connector reads the cart again, with any change the merchant made, and creates the order with that `orderNumber`. It answers TradeCentric with the order number, or with the commercetools order id when the merchant gave none.
 
 ## Endpoints
 
@@ -60,6 +159,16 @@ sequenceDiagram
 
 TradeCentric's routes answer in TradeCentric's own formats. The merchant API answers errors in the commercetools error format.
 
+## Security
+
+| Connection | Credential |
+|---|---|
+| TradeCentric to connector | `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`, the header configured on the TradeCentric connection |
+| Merchant system to connector | `x-api-key: <MERCHANT_INBOUND_API_KEY>` |
+| Connector to merchant system | `x-punchout-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` with `MERCHANT_OUTBOUND_HMAC_KEY` |
+
+The merchant system checks the signature over the exact bytes it received, and refuses a timestamp older than a few minutes. `verifySignature` in `punchout/src/core/libs/security/authentication/hmac.ts` is the reference implementation.
+
 ## Configuration
 
 Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID`, `CTP_CLIENT_SECRET`, `CTP_SCOPE`, `CTP_AUTH_URL`, `CTP_API_URL`) through `inheritAs` in `connect.yaml`. The rest is set on the deployment:
@@ -69,8 +178,8 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `CTP_SESSION_URL` | | Session API URL of the project's region |
 | `MERCHANT_START_URL` | | Merchant page that signs the buyer in. The connector appends `?session=<id>` |
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
-| `MERCHANT_ORDER_URL` | | Merchant endpoint that validates the cart the connector builds from a purchase order, before the connector creates the order |
-| `MERCHANT_BUYER_URL` | | Optional merchant endpoint that resolves or refuses a buyer |
+| `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
+| `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |

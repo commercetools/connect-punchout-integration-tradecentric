@@ -15,13 +15,13 @@ deployAs:
           description: Merchant site page that signs the buyer in. The connector appends ?session=<id>
           required: true
         - key: MERCHANT_ERROR_URL
-          description: Merchant page that explains why a punchout session could not open; the connector appends ?error=<type>
-          required: true
-        - key: MERCHANT_ORDER_URL
-          description: Merchant endpoint that validates the cart the connector builds from a purchase order, before the connector creates the order
+          description: Merchant page that explains why a punchout session could not open. The connector appends ?error=<type>
           required: true
         - key: MERCHANT_BUYER_URL
-          description: Optional merchant endpoint that resolves or refuses a buyer before the session opens
+          description: Buyer hook. Optional merchant endpoint that picks the customer for a buyer, or refuses the buyer
+          required: false
+        - key: MERCHANT_ORDER_URL
+          description: Order hook. Optional merchant endpoint that checks the cart built from a purchase order before the connector creates the order
           required: false
         - key: TRADECENTRIC_API_URL
           description: TradeCentric API, https://connect.tradecentric.com in production or https://stage-connect.tradecentric.com in sandbox

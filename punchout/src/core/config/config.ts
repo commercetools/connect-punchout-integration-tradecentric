@@ -23,7 +23,7 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_START_URL: SecureUrl(),
   MERCHANT_ERROR_URL: SecureUrl(),
   MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
-  MERCHANT_ORDER_URL: SecureUrl(),
+  MERCHANT_ORDER_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
 });
 
@@ -68,14 +68,15 @@ export type CoreConfig = {
   merchantErrorUrl: string;
 
   /**
-   * Optional merchant endpoint that resolves or refuses a buyer before the session opens.
+   * The buyer hook: an optional merchant endpoint that picks the customer for a buyer, or refuses the buyer.
    */
   merchantBuyerUrl?: string;
 
   /**
-   * The merchant endpoint that validates a purchase order and creates the order.
+   * The order hook: an optional merchant endpoint that checks the cart built from a purchase order, before the
+   * connector creates the order.
    */
-  merchantOrderUrl: string;
+  merchantOrderUrl?: string;
 
   merchantTimeoutMs: number;
 };

@@ -12,26 +12,38 @@ sequenceDiagram
     participant TC as TradeCentric
     participant C as Connector
     participant M as Merchant system
+    participant CT as commercetools
 
-    Note over R,M: 1. Create the punchout session
+    Note over R,CT: 1. Create the punchout session
     R->>EP: Open the supplier's catalog
     EP->>TC: Setup request
     TC->>C: POST /tradecentric/punchout-sessions
+    C->>CT: Find the customer by the buyer's email
+    C->>CT: Create the session
     C-->>TC: start_url on the merchant site
     R->>M: Browser opens the start URL
     M->>C: GET /punchout-sessions/{id}
-    Note over R,M: 2. Transfer the cart
-    R->>M: Transfer cart
+    C->>CT: Get the session
+    C-->>M: Session with the customer id
+    M->>CT: Get the customer and sign the buyer in
+    Note over R,CT: 2. Transfer the cart
+    R->>M: Shop and transfer the cart
+    M->>CT: Get the cart
     M->>C: POST /punchout-sessions/{id}/cart-transfers
     C->>TC: Return cart
+    C-->>M: redirectUrl
     M-->>R: Back to the e-procurement system
-    Note over R,M: 3. Purchase order
+    Note over R,CT: 3. Purchase order
     EP->>TC: Approved purchase order
     TC->>C: POST /tradecentric/purchase-orders
-    C->>M: Validate and create the order (signed)
-    Note over R,M: 4. Acknowledgment
-    M->>C: POST /purchase-orders/{id}/acks
-    C->>TC: Order confirmation
+    C->>CT: Find an order with the same purchase order number
+    C->>CT: Find the customer and its business unit
+    C->>CT: Create the cart from the purchase order lines
+    C->>M: Validate the cart (signed)
+    M->>CT: Check prices, stock and rules
+    M-->>C: Accepted, or refused with a message
+    C->>CT: Create the order from the cart
+    C-->>TC: order_id, or the refusal
 ```
 
 [docs/flow.md](docs/flow.md) details every step with its own diagram, payloads and credentials.
@@ -40,14 +52,13 @@ sequenceDiagram
 
 | Called by | Endpoint | Purpose |
 |---|---|---|
-| TradeCentric | `POST /tradecentric/punchout-sessions` | Open a session; answers `{ start_url }` |
-| TradeCentric | `POST /tradecentric/purchase-orders` | Deliver a purchase order; answers `{ order_id }` |
-| Merchant system | `GET /punchout-sessions/{id}` | Read the session at the start URL |
-| Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Send the cart back; answers `{ redirectUrl }` |
-| Merchant system | `POST /purchase-orders/{id}/acks` | Confirm a purchase order line by line |
+| TradeCentric | `POST /tradecentric/punchout-sessions` | Opens a session and answers `{ start_url }` |
+| TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }` |
+| Merchant system | `GET /punchout-sessions/{id}` | Reads the session at the start URL |
+| Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Sends the cart back and answers `{ redirectUrl }` |
 | Anyone | `GET /health` | Liveness |
 
-TradeCentric's routes answer in TradeCentric's formats; the merchant API answers errors in the commercetools error format.
+TradeCentric's routes answer in TradeCentric's own formats. The merchant API answers errors in the commercetools error format.
 
 ## Configuration
 
@@ -56,15 +67,14 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | Variable | Secured | Description |
 |---|---|---|
 | `CTP_SESSION_URL` | | Session API URL of the project's region |
-| `MERCHANT_START_URL` | | Merchant page that signs the buyer in; the connector appends `?session=<id>` |
-| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open; the connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
-| `MERCHANT_ORDER_URL` | | Merchant endpoint that validates a purchase order and creates the order |
+| `MERCHANT_START_URL` | | Merchant page that signs the buyer in. The connector appends `?session=<id>` |
+| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
+| `MERCHANT_ORDER_URL` | | Merchant endpoint that validates the cart the connector builds from a purchase order, before the connector creates the order |
 | `MERCHANT_BUYER_URL` | | Optional merchant endpoint that resolves or refuses a buyer |
-| `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default; `https://stage-connect.tradecentric.com` for sandbox. The return cart goes here too: the connector takes only the path of the session's return URL |
+| `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
-| `TRADECENTRIC_OUTBOUND_API_KEY` | yes | The `apikey` TradeCentric issued for the supplier account, sent in the body of confirmations |
 
 Every URL must be HTTPS, except `http://localhost` for local development, and the keys the connector generates must be at least 32 base64url characters. The connector refuses to start otherwise and names the variables at fault, never their values.
 
@@ -84,34 +94,81 @@ npm run dev                     # http://localhost:8080/health
 
 ## Deployment
 
-The commands in `tools/commands/` are the scripts of `tools/package.json`; run them from `tools/` with `npm run <command>`. They need no dependencies and read `tools/.env`, copied from `tools/.env.template`, which documents every variable. Its API client needs `manage_connectors`, `manage_connectors_deployments` and `manage_api_clients`.
+The deployment commands live in `tools/` and run with `npm run <command>` from that folder. They have no dependencies of their own.
 
-1. Give the GitHub user `connect-mu` read access to the repository, which Connect clones through its SSH URL.
-2. Create the staged connector at a tag, or point the existing one at it, and wait until Connect has built it:
+They read their settings from `tools/.env`. Copy it from `tools/.env.template`, which documents every variable. The API client you put there needs the scopes `manage_connectors`, `manage_connectors_deployments` and `manage_api_clients`.
 
-   ```sh
-   npm run create-connector -- --tag v0.1.0   # --timeout <seconds>, 600 by default
-   ```
+### First time only: create the connector
 
-3. Install it in the project with the configuration in `punchout/.env`. Running it again redeploys the existing installation with the connector's current tag and the current values:
+Skip this section if the connector already exists in Connect.
 
-   ```sh
-   npm run deploy-connector                   # --timeout <seconds>, 900 by default
-   ```
-
-4. Check or remove it:
+1. Give the GitHub user `connect-mu` read access to the repository. Connect clones it through its SSH URL.
+2. Create the staged connector at a tag and wait until Connect has built it:
 
    ```sh
-   npm run connector-status                   # connector tag and build state, deployment status and URL
-   npm run undeploy-connector                 # uninstall the deployment
+   npm run create-connector -- --tag v0.1.0
    ```
 
-From then on, GitHub Actions keep the connector up to date: `latest.yml` moves the `latest` tag on every push to `main`, and `previewable.yml` points the connector at each `latest` or `vX.Y.Z` tag and makes it previewable. They need the repository secrets `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET` and `CONNECTOR_KEY`, and optionally the variable `CONNECT_REGION`. `ci.yml` checks every push, and `bump.yml`, run by hand from the Actions tab, opens a pull request that bumps the version (patch, minor or major); once it is merged, tag the merge commit `vX.Y.Z` to make that version previewable.
+   The command waits up to 600 seconds. Use `--timeout <seconds>` to change that. If the connector already exists, the command points it at the new tag instead.
+
+### Deploy
+
+Install the connector in the project with the configuration in `punchout/.env`:
+
+```sh
+npm run deploy-connector
+```
+
+To use another file, pass `--env-file <path>`. The command waits up to 900 seconds for the deployment, and `--timeout <seconds>` changes that.
+
+Run the same command again to redeploy. It updates the existing installation to the connector's current tag and the current configuration values.
+
+### Check or remove the deployment
+
+```sh
+npm run connector-status     # connector tag and build state, deployment status and URL
+npm run undeploy-connector   # uninstall the deployment
+```
+
+### GitHub Actions
+
+Once the connector exists, these workflows keep it up to date:
+
+- `ci.yml` checks every push.
+- `latest.yml` moves the `latest` tag on every push to `main`.
+- `previewable.yml` points the connector at each `latest` or `vX.Y.Z` tag and makes it previewable.
+- `bump.yml` opens a pull request that bumps the version. Run it by hand from the Actions tab and pick patch, minor or major.
+
+`latest.yml` and `previewable.yml` need the repository secrets `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET` and `CONNECTOR_KEY`. The variable `CONNECT_REGION` is optional.
+
+To release a version, run `bump.yml`, merge its pull request, and tag the merge commit `vX.Y.Z`. `previewable.yml` then makes that version previewable.
 
 ## Extending and upgrading
 
-`src/core` comes from the PunchOut connector template and is replaced whole on every upgrade: delete it, copy the new one, align the dependencies with the template's `package.json` and run the tests. The compiler points out anything a changed interface breaks in `src/tradecentric`.
+### Upgrading the core
 
-Code of your own goes outside `core`: instances are created in `src/app.ts`, extra routes are registered in `src/server.ts`, and setup in the project goes in `src/connectors/post-deploy.ts`. A change that core needs belongs in the template, not in a patch to `core`.
+`src/core` comes from the PunchOut connector template, and every upgrade replaces it whole:
 
-Another PunchOut gateway is another folder next to `src/tradecentric`, with a service that implements `PunchoutGatewayService` (`core/gateway/gateway.service.type.ts`), converting to and from its own format and calling its API through its own client, and routes that call `PunchoutService`, created in `src/app.ts` and mounted in `src/server.ts` under `/<name>`.
+1. Delete `src/core` and copy the new one from the template.
+2. Align the dependencies with the template's `package.json`.
+3. Run the tests. The compiler points out anything that a changed interface breaks in `src/tradecentric`.
+
+If core needs a change, make it in the template, not as a patch to `core` here.
+
+### Adding your own code
+
+Your own code goes outside `core`:
+
+- `src/app.ts` creates the instances.
+- `src/server.ts` registers extra routes.
+- `src/connectors/post-deploy.ts` holds any setup in the project.
+
+### Adding another PunchOut gateway
+
+A new gateway is a new folder next to `src/tradecentric`. It contains:
+
+- A service that implements `PunchoutGatewayService` (`core/gateway/gateway.service.type.ts`) and converts to and from the gateway's format.
+- A client that calls the gateway's API.
+- Routes that call `PunchoutService`.
+
+Create the instances in `src/app.ts` and mount the routes in `src/server.ts` under `/<name>`.

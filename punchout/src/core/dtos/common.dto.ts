@@ -1,7 +1,7 @@
 import Type, { type TSchema, type TStringOptions } from 'typebox';
 
 /**
- * The most lines a cart, a purchase order or an acknowledgment may carry.
+ * The most lines a cart or a purchase order may carry.
  */
 export const MAX_LINES = 1000;
 

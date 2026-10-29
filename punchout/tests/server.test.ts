@@ -16,7 +16,6 @@ describe('buildServer', () => {
 
   test.each([
     ['GET', '/punchout-sessions/ses-1', MERCHANT_INBOUND_API_KEY],
-    ['POST', '/purchase-orders/po-1/acks', MERCHANT_INBOUND_API_KEY],
     // TODO: restore once TradeCentric sends the x-api-key header.
     // ['POST', '/tradecentric/punchout-sessions', TRADECENTRIC_INBOUND_API_KEY],
     // ['POST', '/tradecentric/purchase-orders', TRADECENTRIC_INBOUND_API_KEY],

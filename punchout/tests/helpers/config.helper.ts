@@ -20,7 +20,6 @@ export const testEnvironment = (overrides: Record<string, string> = {}): Record<
   MERCHANT_ERROR_URL: 'https://shop.test/punchout/error',
   MERCHANT_ORDER_URL: 'https://shop.test/api/punchout/purchase-orders',
   TRADECENTRIC_INBOUND_API_KEY,
-  TRADECENTRIC_OUTBOUND_API_KEY: 'confirmation-key',
   ...overrides,
 });
 

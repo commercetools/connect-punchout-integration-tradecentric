@@ -1,12 +1,10 @@
 import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
-import type { OrderConfirmationRequest } from '@tradecentric/clients/types/order-confirmation.type.js';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 
 const RETURN_PATH = '/gateway/link/api/id/ABCD1234efg567';
 const RETURN_URL = `https://connect.tradecentric.com${RETURN_PATH}`;
-const CONFIRM_URL = 'https://connect.tradecentric.com/gateway/order/confirm';
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -29,24 +27,6 @@ const returnCart = {
         currency: 'USD',
       },
     ],
-  },
-};
-
-const confirmation: OrderConfirmationRequest = {
-  apikey: 'confirmation-key',
-  params: {
-    order_request_id: 12345678,
-    confirmation: {
-      header: {
-        ext_notice_id: 'order-1',
-        notice_date: '2026-10-29',
-        po_payload_id: '93369535150910.10.57.136',
-        po_order_id: 'PO-123',
-        po_order_date: '2026-10-28',
-        confirmation_status: 'accept',
-      },
-      items: [],
-    },
   },
 };
 
@@ -88,38 +68,6 @@ describe('TradeCentricClient.sendReturnCart', () => {
 
     // Act
     const act = client().sendReturnCart(RETURN_PATH, returnCart);
-
-    // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
-  });
-});
-
-describe('TradeCentricClient.sendOrderConfirmation', () => {
-  test('it should post the confirmation to the confirm endpoint and answer what TradeCentric replies', async () => {
-    // Arrange
-    const bodies: unknown[] = [];
-    server.use(
-      http.post(CONFIRM_URL, async ({ request }) => {
-        bodies.push(await request.json());
-
-        return HttpResponse.json({ result: 987, errors: {} });
-      }),
-    );
-
-    // Act
-    const answer = await client().sendOrderConfirmation(confirmation);
-
-    // Assert
-    expect(answer).toEqual({ result: 987, errors: {} });
-    expect(bodies[0]).toEqual(confirmation);
-  });
-
-  test('it should fail as a bad gateway when TradeCentric refuses the confirmation', async () => {
-    // Arrange
-    server.use(http.post(CONFIRM_URL, () => HttpResponse.json({ error: 'Invalid apikey' }, { status: 401 })));
-
-    // Act
-    const act = client().sendOrderConfirmation(confirmation);
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);

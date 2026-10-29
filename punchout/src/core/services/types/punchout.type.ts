@@ -124,24 +124,3 @@ export type PurchaseOrder = {
   lines: PurchaseOrderLine[];
   extras: Record<string, unknown>;
 };
-
-export type PurchaseOrderAckStatus = 'accepted' | 'rejected' | 'changed';
-
-/**
- * The merchant's answer to a purchase order, line by line.
- */
-export type PurchaseOrderAck = {
-  externalId: string;
-  poNumber: string;
-  orderId: string;
-  status: PurchaseOrderAckStatus;
-  lines: Array<{
-    lineNumber: string;
-    status: PurchaseOrderAckStatus | 'backordered';
-    quantity: number;
-    sku?: string;
-    unitPrice?: number;
-    shipmentDate?: string;
-    comment?: string;
-  }>;
-};

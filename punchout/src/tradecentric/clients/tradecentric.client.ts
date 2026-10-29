@@ -1,8 +1,4 @@
 import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
-import type {
-  OrderConfirmationRequest,
-  OrderConfirmationResponse,
-} from '@tradecentric/clients/types/order-confirmation.type.js';
 import type { ReturnCartRequest, ReturnCartResponse } from '@tradecentric/clients/types/return-cart.type.js';
 
 export type TradeCentricClientOptions = {
@@ -36,16 +32,6 @@ export class TradeCentricClient {
    */
   async sendReturnCart(returnPath: string, request: ReturnCartRequest): Promise<ReturnCartResponse> {
     return this.post<ReturnCartResponse>(this.resourceUrl(returnPath), request);
-  }
-
-  /**
-   * Posts a purchase order acknowledgment to `/gateway/order/confirm`.
-   *
-   * @param request the acknowledgment, in TradeCentric's format, with the `apikey` TradeCentric issued.
-   * @throws ErrorBadGateway when TradeCentric cannot be reached or answers with an error status.
-   */
-  async sendOrderConfirmation(request: OrderConfirmationRequest): Promise<OrderConfirmationResponse> {
-    return this.post<OrderConfirmationResponse>(this.resourceUrl('/gateway/order/confirm'), request);
   }
 
   /**

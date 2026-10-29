@@ -21,7 +21,6 @@ const app = async () => {
 
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com', timeoutMs: 1_000 }),
-    outboundApiKey: 'confirmation-key',
     punchoutService: () => punchoutService,
   });
 

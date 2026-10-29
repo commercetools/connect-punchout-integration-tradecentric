@@ -98,7 +98,6 @@ export const createApp = (options: CreateAppOptions = {}): App => {
 
   const tradeCentricService: TradeCentricService = new TradeCentricService({
     tradeCentricClient: clients.tradeCentric,
-    outboundApiKey: config.tradeCentric.outboundApiKey,
     punchoutService: () => punchoutService,
   });
 

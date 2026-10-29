@@ -18,7 +18,7 @@ deployAs:
           description: Merchant page that explains why a punchout session could not open; the connector appends ?error=<type>
           required: true
         - key: MERCHANT_ORDER_URL
-          description: Merchant endpoint that validates a purchase order and creates the order
+          description: Merchant endpoint that validates the cart the connector builds from a purchase order, before the connector creates the order
           required: true
         - key: MERCHANT_BUYER_URL
           description: Optional merchant endpoint that resolves or refuses a buyer before the session opens
@@ -36,9 +36,6 @@ deployAs:
           required: true
         - key: TRADECENTRIC_INBOUND_API_KEY
           description: Key TradeCentric sends to call the connector (at least 32 base64url characters)
-          required: true
-        - key: TRADECENTRIC_OUTBOUND_API_KEY
-          description: The apikey TradeCentric issued for the supplier account, sent in the body of confirmations
           required: true
 
 # Connect generates the API client and provides CTP_PROJECT_KEY, CTP_CLIENT_ID, CTP_CLIENT_SECRET, CTP_SCOPE,

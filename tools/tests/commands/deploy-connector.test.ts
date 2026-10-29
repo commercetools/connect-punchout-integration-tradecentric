@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import {
   buildApplicationConfiguration,
   type DeploymentSettings,
   getConfigurationKeys,
   installOrRedeploy,
+  readArguments,
   waitUntilDeployed,
 } from '../../commands/deploy-connector.ts';
 import type { Deployment, StagedConnector } from '../../helpers/connect-api.ts';
@@ -62,6 +64,26 @@ const buildDeployment = (overrides: Partial<Deployment> = {}): Deployment => ({
   status: 'Deploying',
   applications: [{ applicationName: 'punchout', url: 'https://service.test' }],
   ...overrides,
+});
+
+describe('readArguments', () => {
+  test('it should read the configuration from punchout/.env and wait 900 seconds by default', () => {
+    // Act
+    const args = readArguments([]);
+
+    // Assert
+    assert.equal(args.timeoutSeconds, 900);
+    assert.equal(args.envFilePath, join(import.meta.dirname, '..', '..', '..', 'punchout', '.env'));
+  });
+
+  test('it should read the configuration from the env file it is given, relative to the working directory', () => {
+    // Act
+    const args = readArguments(['--env-file', '../punchout/.env.connect', '--timeout', '60']);
+
+    // Assert
+    assert.equal(args.timeoutSeconds, 60);
+    assert.equal(args.envFilePath, resolve(process.cwd(), '../punchout/.env.connect'));
+  });
 });
 
 describe('getConfigurationKeys', () => {

@@ -106,7 +106,7 @@ The commands in `tools/commands/` are the scripts of `tools/package.json`; run t
    npm run undeploy-connector                 # uninstall the deployment
    ```
 
-From then on, GitHub Actions keep the connector up to date: `latest.yml` moves the `latest` tag on every push to `main`, and `previewable.yml` points the connector at each `latest` or `vX.Y.Z` tag and makes it previewable. They need the repository secrets `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET` and `CONNECTOR_KEY`, and optionally the variable `CONNECT_REGION`. `ci.yml` checks every push.
+From then on, GitHub Actions keep the connector up to date: `latest.yml` moves the `latest` tag on every push to `main`, and `previewable.yml` points the connector at each `latest` or `vX.Y.Z` tag and makes it previewable. They need the repository secrets `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET` and `CONNECTOR_KEY`, and optionally the variable `CONNECT_REGION`. `ci.yml` checks every push, and `bump.yml`, run by hand from the Actions tab, opens a pull request that bumps the version (patch, minor or major); once it is merged, tag the merge commit `vX.Y.Z` to make that version previewable.
 
 ## Extending and upgrading
 

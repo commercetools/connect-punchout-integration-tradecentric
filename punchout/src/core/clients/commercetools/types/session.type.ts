@@ -1,0 +1,32 @@
+/**
+ * A reference to a cart, as the Session API writes it.
+ */
+export type SessionCartRef = { cartRef: { id: string } };
+
+/**
+ * A reference to a customer, as the Session API writes it.
+ */
+export type SessionCustomerRef = { customerRef: { id?: string; externalId?: string } };
+
+/**
+ * What a session is created from. The cart is optional: a PunchOut session starts before any cart exists.
+ */
+export type SessionDraft = {
+  metadata: Record<string, unknown>;
+  cart?: SessionCartRef;
+  customer?: SessionCustomerRef;
+};
+
+/**
+ * A session of the commercetools Session API. It lasts an hour, expires on its own at `expiryAt` and cannot be deleted.
+ */
+export type Session = {
+  id: string;
+  state: 'ACTIVE' | 'EXPIRED';
+  createdAt: string;
+  lastModifiedAt: string;
+  expiryAt: string;
+  metadata: Record<string, unknown>;
+  activeCart?: SessionCartRef;
+  customer?: SessionCustomerRef;
+};

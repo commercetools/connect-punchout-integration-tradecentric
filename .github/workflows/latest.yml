@@ -1,0 +1,33 @@
+name: Tag latest
+
+# Every push to main moves the `latest` tag, so a private project can always install the newest code. A tag pushed with
+# the workflow token does not start other workflows, so the previewable workflow is started explicitly.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag-latest:
+    name: Move the latest tag and make it previewable
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Move the latest tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f latest
+          git push -f origin latest
+
+      - name: Make latest previewable
+        run: gh workflow run previewable.yml --ref latest

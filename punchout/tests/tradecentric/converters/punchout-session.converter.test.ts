@@ -1,0 +1,90 @@
+import { aSandboxSetupRequest, aSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
+import { convertPunchoutSessionDraft } from '@tradecentric/converters/punchout-session.converter.js';
+import { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import { Value } from 'typebox/value';
+
+describe('convertPunchoutSessionDraft', () => {
+  test('it should map the session request to the PunchOut setup', () => {
+    // Arrange
+    const request = aSetupRequest();
+
+    // Act
+    const setup = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(setup).toEqual({
+      operation: 'create',
+      buyer: {
+        email: 'contact@buyer.com',
+        name: 'Contact Name',
+        uniqueId: 'contact.name',
+        organization: { id: '123', name: 'Buyer Corp.' },
+      },
+      shipTo: {
+        id: 'Main',
+        name: 'Main Office',
+        streets: '3445 Seminole Trail #218',
+        city: 'Charlottesville',
+        state: 'VA',
+        postalCode: '22911',
+        country: 'United States',
+        countryCode: 'US',
+      },
+      returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/ABCD1234efg567',
+      externalSessionId: 'ABCD1234efg567',
+      extras: { mode: 'production', buyerCookie: 'SESSION-123456', items: [] },
+    });
+  });
+
+  test('it should leave out what the buyer system did not send', () => {
+    // Arrange
+    const request = aSetupRequest();
+    request.params.body.contact = {};
+    request.params.custom = { organisation_name: 'Buyer Corp.' };
+    delete request.params.body.shipping;
+
+    // Act
+    const setup = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(setup.buyer).toEqual({ organization: { name: 'Buyer Corp.' } });
+    expect(setup.shipTo).toBeUndefined();
+  });
+});
+
+describe('convertPunchoutSessionDraft, with a sandbox request', () => {
+  test('it should take the session key from the return url when pos is null', () => {
+    // Arrange
+    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+
+    // Act
+    const draft = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(draft.externalSessionId).toBe('fV6ae1e2e82fa51');
+  });
+
+  test('it should leave out the organization when TradeCentric sends none', () => {
+    // Arrange
+    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+
+    // Act
+    const draft = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(draft.buyer).toEqual({ email: 'contact@buyer.com', name: 'Contact Name', uniqueId: 'contact.name' });
+  });
+
+  test('it should keep the redirect url TradeCentric sends', () => {
+    // Arrange
+    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+
+    // Act
+    const draft = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(draft.extras).toMatchObject({
+      redirectUrl: 'https://connect.tradecentric.com/gateway/link/return/id/fV6ae1e2e82fa51/?redirect=1',
+    });
+  });
+});

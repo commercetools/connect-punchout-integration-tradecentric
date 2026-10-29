@@ -1,0 +1,82 @@
+name: Make previewable
+
+# Points the existing staged connector at the pushed tag and asks Connect to build it, so a private project can
+# install that version before the connector is published. The connector is created beforehand with `npm run create-connector` in tools/.
+#
+# Repository secrets: CONNECT_CLIENT_ID, CONNECT_CLIENT_SECRET, CONNECTOR_KEY.
+# Optional repository variable: CONNECT_REGION (default europe-west1.gcp).
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-[a-z]+.[0-9]+'
+      - latest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  previewable:
+    name: Make ${{ github.ref_name }} previewable
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - name: Make previewable
+        env:
+          CLIENT_ID: ${{ secrets.CONNECT_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CONNECT_CLIENT_SECRET }}
+          CONNECTOR_KEY: ${{ secrets.CONNECTOR_KEY }}
+          REGION: ${{ vars.CONNECT_REGION || 'europe-west1.gcp' }}
+        run: |
+          TIMEOUT=600
+          START_TIME=$(date +%s)
+
+          AUTH_URL="https://auth.$REGION.commercetools.com/oauth/token?grant_type=client_credentials"
+          DRAFT_URL="https://connect.$REGION.commercetools.com/connectors/drafts/key=$CONNECTOR_KEY"
+
+          echo "Authenticating with commercetools"
+          ACCESS_TOKEN=$(curl --fail-with-body --silent --show-error --request POST "$AUTH_URL" -u "$CLIENT_ID:$CLIENT_SECRET" | jq -r '.access_token')
+
+          echo "Pointing connector $CONNECTOR_KEY at $GITHUB_REF_NAME"
+          VERSION=$(curl --fail-with-body --silent --show-error "$DRAFT_URL" \
+            --header "Authorization: Bearer $ACCESS_TOKEN" | jq -r '.version')
+
+          VERSION=$(curl --fail-with-body --silent --show-error --request POST "$DRAFT_URL" \
+            --header 'Content-Type: application/json' \
+            --header "Authorization: Bearer $ACCESS_TOKEN" \
+            --data-raw "{\"version\": $VERSION, \"actions\": [{\"action\": \"setRepository\", \"url\": \"git@github.com:$GITHUB_REPOSITORY.git\", \"tag\": \"$GITHUB_REF_NAME\"}]}" \
+            | jq -r '.version')
+
+          echo "Requesting a preview build"
+          curl --fail-with-body --silent --show-error --output /dev/null --request POST "$DRAFT_URL" \
+            --header 'Content-Type: application/json' \
+            --header "Authorization: Bearer $ACCESS_TOKEN" \
+            --data-raw "{\"version\": $VERSION, \"actions\": [{\"action\": \"updatePreviewable\"}]}"
+
+          while true; do
+            if [ "$(($(date +%s) - START_TIME))" -ge "$TIMEOUT" ]; then
+              echo "Timeout reached while the connector was still being built"
+              exit 1
+            fi
+
+            RESPONSE=$(curl --fail-with-body --silent --show-error "$DRAFT_URL" \
+              --header "Authorization: Bearer $ACCESS_TOKEN")
+            STATUS=$(echo "$RESPONSE" | jq -r '.isPreviewable')
+
+            if [ "$STATUS" != "pending" ]; then
+              break
+            fi
+
+            echo "isPreviewable is still pending, waiting 5 seconds"
+            sleep 5
+          done
+
+          if [ "$STATUS" != "true" ]; then
+            echo "The connector is not previewable: isPreviewable is $STATUS"
+            echo "$RESPONSE" | jq '.previewableReport // .'
+            exit 1
+          fi
+
+          echo "$GITHUB_REF_NAME is previewable"

@@ -1,0 +1,17 @@
+{
+  "name": "punchout-tools",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free scripts to manage the connector. Run them from tools/ with Node 24: npm run <command>",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "generate-secrets": "node commands/generate-secrets.ts",
+    "create-connector": "node commands/create-connector.ts",
+    "deploy-connector": "node commands/deploy-connector.ts",
+    "connector-status": "node commands/connector-status.ts",
+    "undeploy-connector": "node commands/undeploy-connector.ts",
+    "test": "node --test \"tests/**/*.test.ts\""
+  }
+}

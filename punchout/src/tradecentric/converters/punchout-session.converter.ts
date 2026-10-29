@@ -1,0 +1,75 @@
+import type { Address, Buyer, PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
+import type { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+
+/**
+ * Converts TradeCentric's session request into the punchout session draft core understands. TradeCentric sends `null`
+ * for the fields it leaves empty; they become `undefined`, so they are left out once serialized.
+ *
+ * @param request a validated session request.
+ */
+export const convertPunchoutSessionDraft = (request: SetupRequestDto): PunchoutSessionDraft => ({
+  operation: request.operation,
+  buyer: convertBuyer(request),
+  shipTo: convertShipTo(request),
+  returnUrl: request.return_url,
+  externalSessionId: getSessionKey(request),
+  extras: {
+    redirectUrl: request.redirect_url ?? undefined,
+    mode: request.params.mode ?? undefined,
+    buyerCookie: request.params.body.buyercookie ?? undefined,
+    items: request.params.body.items ?? undefined,
+  },
+});
+
+/**
+ * Converts the contact and the custom organisation fields of a session request into the buyer.
+ */
+const convertBuyer = (request: SetupRequestDto): Buyer => {
+  const contact = request.params.body.contact;
+  const custom = request.params.custom;
+
+  return {
+    email: contact?.email ?? undefined,
+    name: contact?.name ?? undefined,
+    uniqueId: contact?.unique ?? undefined,
+    organization: custom?.organisation_name
+      ? { id: custom.organisation_id ?? undefined, name: custom.organisation_name }
+      : undefined,
+  };
+};
+
+/**
+ * Converts the shipping data of a session request into the buyer's ship-to, when it has every required part.
+ */
+const convertShipTo = (request: SetupRequestDto): Address | undefined => {
+  const shipping = request.params.body.shipping?.data;
+
+  if (!shipping?.shipping_street || !shipping.shipping_city || !shipping.shipping_zip || !shipping.country_id) {
+    return undefined;
+  }
+
+  return {
+    id: shipping.shipping_id ?? undefined,
+    name: shipping.address_name ?? undefined,
+    streets: shipping.shipping_street,
+    city: shipping.shipping_city,
+    state: shipping.shipping_state ?? undefined,
+    postalCode: shipping.shipping_zip,
+    country: shipping.shipping_country ?? shipping.country_id,
+    countryCode: shipping.country_id,
+  };
+};
+
+/**
+ * TradeCentric's key of a session: `pos` when it sends one, otherwise the last segment of the return URL, such as
+ * `fV6ae1e2e82fa51` in `…/gateway/link/api/id/fV6ae1e2e82fa51`.
+ */
+const getSessionKey = (request: SetupRequestDto): string => {
+  if (request.pos) {
+    return request.pos;
+  }
+
+  const segments = new URL(request.return_url).pathname.split('/').filter((segment) => segment !== '');
+
+  return segments.at(-1) ?? '';
+};

@@ -1,0 +1,100 @@
+import type { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
+import type { Session, SessionDraft } from '@core/clients/commercetools/types/session.type.js';
+import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
+
+/**
+ * The commercetools Session API, as the rest of the connector depends on it.
+ */
+export interface SessionApi {
+  /**
+   * Creates a session from a draft.
+   */
+  create(draft: SessionDraft): Promise<Session>;
+  /**
+   * Reads a session, whatever its state. Fails with ErrorNotFound when it does not exist.
+   */
+  get(id: string): Promise<Session>;
+}
+
+export type SessionApiOptions = {
+  sessionUrl: string;
+  projectKey: string;
+  tokens: AccessTokenProvider;
+};
+
+/**
+ * The default Session API, called over HTTP because the platform SDK does not cover it. Every call carries a bearer
+ * token and is retried once with a new token if the current one is refused.
+ */
+export class DefaultSessionApi implements SessionApi {
+  private readonly baseUrl: string;
+
+  /**
+   * @param options where the Session API is and how to authenticate against it.
+   */
+  constructor(private readonly options: SessionApiOptions) {
+    this.baseUrl = `${options.sessionUrl.replace(/\/+$/, '')}/${options.projectKey}/sessions`;
+  }
+
+  /**
+   * Creates a session.
+   *
+   * @param draft the metadata to keep, and optionally the cart and the customer.
+   * @throws ErrorBadGateway when the Session API refuses or fails.
+   */
+  async create(draft: SessionDraft): Promise<Session> {
+    return this.send('POST', this.baseUrl, draft);
+  }
+
+  /**
+   * Reads a session, whatever its state.
+   *
+   * @throws ErrorNotFound when no session has that id.
+   * @throws ErrorBadGateway when the Session API fails.
+   */
+  async get(id: string): Promise<Session> {
+    return this.send('GET', `${this.baseUrl}/${encodeURIComponent(id)}`, undefined, id);
+  }
+
+  /**
+   * Sends one call, retrying once with a new token on a 401, and turns failures into application errors.
+   */
+  private async send(method: string, url: string, body?: unknown, id?: string): Promise<Session> {
+    let response = await this.fetchWithToken(method, url, body);
+
+    if (response.status === 401) {
+      this.options.tokens.invalidate();
+      response = await this.fetchWithToken(method, url, body);
+    }
+
+    if (response.status === 404 && id !== undefined) {
+      throw new ErrorNotFound('session', id);
+    }
+
+    if (!response.ok) {
+      throw new ErrorBadGateway('The commercetools Session API failed', {
+        privateFields: { method, status: response.status, body: await response.text() },
+      });
+    }
+
+    return (await response.json()) as Session;
+  }
+
+  /**
+   * One HTTP call with the current token.
+   */
+  private async fetchWithToken(method: string, url: string, body?: unknown): Promise<Response> {
+    const token = await this.options.tokens.getToken();
+
+    return fetch(url, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch((cause: unknown) => {
+      throw new ErrorBadGateway('The commercetools Session API could not be reached', { cause });
+    });
+  }
+}

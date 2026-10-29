@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "types": ["node"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@core/*": ["./src/core/*"],
+      "@tradecentric/*": ["./src/tradecentric/*"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

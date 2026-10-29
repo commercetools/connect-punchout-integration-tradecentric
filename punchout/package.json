@@ -1,0 +1,44 @@
+{
+  "name": "punchout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "commercetools Connect service that connects a merchant's B2B site to TradeCentric for PunchOut",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "rm -rf ./dist && tsc -p tsconfig.prod.json && tsc-alias -p tsconfig.prod.json",
+    "dev": "tsx watch --env-file=.env ./src/main.ts",
+    "start": "node ./dist/main.js",
+    "test": "vitest run && node --test \"../tools/tests/**/*.test.ts\"",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit && tsc -p ../tools",
+    "lint": "biome check . ../tools",
+    "lint:fix": "biome check --write . ../tools",
+    "connector:post-deploy": "node ./dist/connectors/post-deploy.js",
+    "connector:pre-undeploy": "node ./dist/connectors/pre-undeploy.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3",
+    "@tsconfig/node24": "24.0.5",
+    "@types/node": "24.19.2",
+    "msw": "3.0.3",
+    "tsc-alias": "1.9.9",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  },
+  "dependencies": {
+    "@commercetools-backend/loggers": "27.14.0",
+    "@commercetools/platform-sdk": "9.7.0",
+    "@commercetools/ts-client": "5.1.1",
+    "@fastify/request-context": "7.0.2",
+    "@fastify/type-provider-typebox": "6.3.0",
+    "fastify": "5.12.7",
+    "fastify-plugin": "6.0.1",
+    "logform": "2.7.0",
+    "typebox": "1.4.3",
+    "winston": "3.19.0"
+  }
+}

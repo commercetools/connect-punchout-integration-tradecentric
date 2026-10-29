@@ -1,0 +1,110 @@
+import { GeneratedKey, IssuedSecret, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
+import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
+import Type from 'typebox';
+
+/**
+ * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
+ * CTP_SESSION_URL.
+ */
+const CoreEnvironmentSchema = Type.Object({
+  PORT: Type.Integer({ minimum: 1, maximum: 65_535, default: 8080 }),
+  LOG_LEVEL: Type.Union([Type.Literal('error'), Type.Literal('warn'), Type.Literal('info'), Type.Literal('debug')], {
+    default: 'info',
+  }),
+  CTP_PROJECT_KEY: Type.String({ pattern: '^[a-z0-9_-]+$' }),
+  CTP_CLIENT_ID: IssuedSecret(),
+  CTP_CLIENT_SECRET: IssuedSecret(),
+  CTP_SCOPE: Type.String({ pattern: '^[a-z0-9_:\\- ]*$', default: '' }),
+  CTP_AUTH_URL: SecureUrl(),
+  CTP_API_URL: SecureUrl(),
+  CTP_SESSION_URL: SecureUrl({ default: 'https://session.europe-west1.gcp.commercetools.com' }),
+  MERCHANT_INBOUND_API_KEY: GeneratedKey(),
+  MERCHANT_OUTBOUND_HMAC_KEY: GeneratedKey(),
+  MERCHANT_START_URL: SecureUrl(),
+  MERCHANT_ERROR_URL: SecureUrl(),
+  MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
+  MERCHANT_ORDER_URL: SecureUrl(),
+  MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
+});
+
+/**
+ * The configuration every connector built from the template needs.
+ */
+export type CoreConfig = {
+  port: number;
+  logLevel: 'error' | 'warn' | 'info' | 'debug';
+
+  projectKey: string;
+  clientId: string;
+  clientSecret: string;
+
+  /**
+   * Space-separated scopes, such as `manage_sessions:demo`.
+   */
+  scope: string;
+
+  authUrl: string;
+  apiUrl: string;
+  sessionUrl: string;
+
+  /**
+   * The key the merchant system sends to call the connector.
+   */
+  merchantInboundApiKey: string;
+
+  /**
+   * The key the connector signs its calls to the merchant system with.
+   */
+  merchantOutboundHmacKey: string;
+
+  /**
+   * The merchant site page that signs the buyer in. The connector adds `?session=<id>`.
+   */
+  merchantStartUrl: string;
+
+  /**
+   * The merchant site page that explains why a punchout session could not open. The connector adds `?error=<type>`.
+   */
+  merchantErrorUrl: string;
+
+  /**
+   * Optional merchant endpoint that resolves or refuses a buyer before the session opens.
+   */
+  merchantBuyerUrl?: string;
+
+  /**
+   * The merchant endpoint that validates a purchase order and creates the order.
+   */
+  merchantOrderUrl: string;
+
+  merchantTimeoutMs: number;
+};
+
+/**
+ * Reads and checks the core configuration from the environment.
+ *
+ * @param env the environment to read, `process.env` by default.
+ * @throws ErrorConfiguration naming every missing or invalid variable, never their values.
+ */
+export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
+  const variables = loadConfig(CoreEnvironmentSchema, env);
+
+  return {
+    port: variables.PORT,
+    logLevel: variables.LOG_LEVEL,
+    projectKey: variables.CTP_PROJECT_KEY,
+    clientId: variables.CTP_CLIENT_ID,
+    clientSecret: variables.CTP_CLIENT_SECRET,
+    scope: variables.CTP_SCOPE,
+    authUrl: variables.CTP_AUTH_URL,
+    apiUrl: variables.CTP_API_URL,
+    sessionUrl: variables.CTP_SESSION_URL,
+    merchantInboundApiKey: variables.MERCHANT_INBOUND_API_KEY,
+    merchantOutboundHmacKey: variables.MERCHANT_OUTBOUND_HMAC_KEY,
+    merchantStartUrl: variables.MERCHANT_START_URL,
+    merchantErrorUrl: variables.MERCHANT_ERROR_URL,
+    merchantBuyerUrl: variables.MERCHANT_BUYER_URL,
+    merchantOrderUrl: variables.MERCHANT_ORDER_URL,
+    merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
+  };
+};

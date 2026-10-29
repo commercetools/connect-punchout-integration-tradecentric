@@ -1,0 +1,53 @@
+name: Bump version
+
+# Bumps the connector's version (punchout/package.json and its lockfile) and opens a pull request with it, so the
+# change reaches main through review like any other. Run it from the Actions tab and pick the kind of bump.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Kind of bump
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    name: Bump ${{ inputs.bump }} version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Bump the version
+        id: version
+        run: |
+          VERSION=$(npm version ${{ inputs.bump }} --prefix punchout --no-git-tag-version)
+          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: bump-version
+          delete-branch: true
+          commit-message: 'chore: bump version to ${{ steps.version.outputs.version }}'
+          title: 'chore: bump version to ${{ steps.version.outputs.version }}'
+          body: |
+            Bumps the connector to ${{ steps.version.outputs.version }} (${{ inputs.bump }}).
+
+            Opened by the `bump.yml` workflow. After merging, tag the merge commit `v${{ steps.version.outputs.version }}` to make that version previewable in Connect.
+          labels: version bump

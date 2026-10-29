@@ -18,7 +18,7 @@ deployAs:
           description: Merchant page that explains why a punchout session could not open; the connector appends ?error=<type>
           required: true
         - key: MERCHANT_ORDER_URL
-          description: Merchant endpoint that validates a purchase order and creates the order
+          description: Merchant endpoint that validates the cart the connector builds from a purchase order, before the connector creates the order
           required: true
         - key: MERCHANT_BUYER_URL
           description: Optional merchant endpoint that resolves or refuses a buyer before the session opens

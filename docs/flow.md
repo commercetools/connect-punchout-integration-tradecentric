@@ -1,6 +1,6 @@
 # The PunchOut flow, step by step
 
-This page details the three steps the connector takes part in, who calls whom and what each call carries. The README gives the overview; the RFC "[B2B] Support PunchOut through connectors" explains why the work is split this way.
+This page details the three steps the connector takes part in, who calls whom and what each call carries. The README gives the overview, and the RFC "[B2B] Support PunchOut through connectors" explains why the work is split this way.
 
 Throughout, the **merchant system** means the merchant's B2B site and backend together, since every merchant splits that work in its own way. Every call from the merchant system to the connector carries `x-api-key: <MERCHANT_INBOUND_API_KEY>`, every call from TradeCentric carries `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`, and every call from the connector to the merchant system is signed with `MERCHANT_OUTBOUND_HMAC_KEY` (see [Security](#security)).
 
@@ -63,7 +63,9 @@ sequenceDiagram
 
 ## Step 3: purchase order
 
-The goal is to turn the approved purchase order into an order. It arrives hours or days later, server to server, with no buyer on the site, and it does not always match the transferred cart: the buyer's company can change quantities, remove lines or merge carts before approving. Validating it and creating the order is the merchant system's job, because only the merchant knows its prices, stock and rules.
+The goal is to turn the approved purchase order into an order. It arrives hours or days later, server to server, with no buyer on the site, and it does not always match the transferred cart: the buyer's company can change quantities, remove lines or merge carts before approving.
+
+The connector does the work in commercetools. It builds a cart from the purchase order for the buyer's customer and business unit, and creates the order from that cart. Before the order is created, the merchant system validates the cart, because only the merchant knows its prices, stock and rules.
 
 ```mermaid
 sequenceDiagram
@@ -76,13 +78,17 @@ sequenceDiagram
 
     EP->>TC: Approved purchase order
     TC->>C: POST /tradecentric/purchase-orders
-    C->>M: POST MERCHANT_ORDER_URL (signed purchase order)
-    M->>CT: Validate and create the order
-    M-->>C: { orderId }, or 4xx { message }
+    C->>CT: Find an order with the same purchase order number
+    C->>CT: Find the customer by email, and its business unit
+    C->>CT: Create the cart from the purchase order lines (SKU, quantity, ship-to)
+    C->>M: POST MERCHANT_ORDER_URL (signed, with the cart id)
+    M->>CT: Check prices, stock and rules
+    M-->>C: 200, or 4xx { message }
+    C->>CT: Create the order from the cart
     C-->>TC: 200 { order_id }, or 4xx { error }
 ```
 
-TradeCentric retries a purchase order with the same `order_request_id`, which reaches the merchant system as `externalId`, so the merchant can recognise a retry.
+The order keeps TradeCentric's `po_order_id` in its `purchaseOrderNumber`. TradeCentric can deliver the same purchase order more than once when it retries, so before building a cart the connector looks for an order with that purchase order number. If it finds one, it answers with that order's id instead of creating a second order.
 
 ## Security
 

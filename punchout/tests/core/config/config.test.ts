@@ -107,6 +107,47 @@ describe('loadCoreConfig', () => {
     expect(config.merchantOrderUrl).toBeUndefined();
   });
 
+  test('it should default the product attributes the cart transfer reads', () => {
+    // Act
+    const config = testConfig();
+
+    // Assert
+    expect(config.productAttributes).toEqual({
+      unitOfMeasure: 'unit-of-measure',
+      classification: 'classification',
+      classificationDomain: 'classification-domain',
+      manufacturer: 'manufacturer',
+      manufacturerPartNumber: 'manufacturer-part-number',
+      leadTimeDays: 'lead-time-days',
+    });
+  });
+
+  test('it should take the product attributes PRODUCT_ATTRIBUTES names over the defaults', () => {
+    // Act
+    const config = testConfig({ PRODUCT_ATTRIBUTES: '{"classification":"eclass","unitOfMeasure":"sales-unit"}' });
+
+    // Assert
+    expect(config.productAttributes).toMatchObject({
+      classification: 'eclass',
+      unitOfMeasure: 'sales-unit',
+      manufacturer: 'manufacturer',
+    });
+  });
+
+  test.each([
+    ['JSON that does not parse', '{classification:eclass}'],
+    ['an unknown field', '{"color":"colour"}'],
+    ['an empty attribute name', '{"classification":""}'],
+    ['a value that is not a name', '{"leadTimeDays":3}'],
+    ['a list', '["classification"]'],
+  ])('it should refuse PRODUCT_ATTRIBUTES with %s', (_case, value) => {
+    // Act
+    const act = () => testConfig({ PRODUCT_ATTRIBUTES: value });
+
+    // Assert
+    expect(act).toThrow(/PRODUCT_ATTRIBUTES/);
+  });
+
   test('it should name the configuration after what it is, not after its environment variable', () => {
     // Act
     const config = testConfig();

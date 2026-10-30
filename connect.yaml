@@ -27,6 +27,9 @@ deployAs:
           description: TradeCentric API, https://connect.tradecentric.com in production or https://stage-connect.tradecentric.com in sandbox
           required: false
           default: https://connect.tradecentric.com
+        - key: PRODUCT_ATTRIBUTES
+          description: 'Optional JSON object naming the product attributes the cart transfer reads, such as {"classification":"eclass","unitOfMeasure":"sales-unit"}. Keys are unitOfMeasure, classification, classificationDomain, manufacturer, manufacturerPartNumber and leadTimeDays'
+          required: false
       securedConfiguration:
         - key: MERCHANT_INBOUND_API_KEY
           description: Key the merchant's systems send to call the connector (at least 32 base64url characters)

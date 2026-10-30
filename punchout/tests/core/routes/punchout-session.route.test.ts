@@ -1,11 +1,13 @@
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { punchoutSessionRoute } from '@core/routes/punchout-session.route.js';
+import { aCart } from '@tests/helpers/cart.fixtures.js';
 import { aSession } from '@tests/helpers/commercetools.mock.js';
 import { MERCHANT_INBOUND_API_KEY } from '@tests/helpers/config.helper.js';
 import {
   aPunchoutService,
   createTestServer,
+  fakeCartApi,
   fakeLogger,
   fakePunchoutGatewayService,
   fakeSessionApi,
@@ -14,8 +16,9 @@ import {
 const auth = { 'x-api-key': MERCHANT_INBOUND_API_KEY };
 
 const validCart = {
-  currency: 'USD',
-  lines: [{ lineId: 'li-1', sku: 'SKU-1', quantity: 2, unitPrice: 10.5, description: 'Crane hook' }],
+  cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
+  shippingDescription: 'Ground',
+  lineItems: [{ id: 'li-1', classification: '24101600', leadTimeDays: 3 }],
 };
 
 const app = async (logger: Logger = fakeLogger()) => {
@@ -38,7 +41,10 @@ const app = async (logger: Logger = fakeLogger()) => {
   );
   const punchoutGatewayService = fakePunchoutGatewayService();
   vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
-  const punchoutService = aPunchoutService({ logger, sessionApi, punchoutGatewayService });
+  vi.mocked(sessionApi.update).mockResolvedValue(aSession());
+  const cartApi = fakeCartApi();
+  vi.mocked(cartApi.get).mockResolvedValue(aCart());
+  const punchoutService = aPunchoutService({ logger, sessionApi, cartApi, punchoutGatewayService });
   const server = await createTestServer(logger);
 
   await server.register(punchoutSessionRoute, {
@@ -123,10 +129,13 @@ describe('punchout session routes', () => {
   });
 
   test.each([
-    ['a line without its fields', { currency: 'USD', lines: [{ sku: 'SKU-1' }] }],
-    ['a currency that is not an ISO code', { ...validCart, currency: 'us$' }],
-    ['more lines than the limit', { ...validCart, lines: Array(1001).fill(validCart.lines[0]) }],
-    ['a field longer than its limit', { ...validCart, lines: [{ ...validCart.lines[0], sku: 'x'.repeat(256) }] }],
+    ['no cart id', { lineItems: validCart.lineItems }],
+    ['the lines of the former body', { currency: 'USD', lines: [{ lineId: 'li-1', sku: 'SKU-1' }] }],
+    ['a line without its id', { ...validCart, lineItems: [{ classification: '24101600' }] }],
+    ['a lead time that is not a whole number', { ...validCart, lineItems: [{ id: 'li-1', leadTimeDays: 1.5 }] }],
+    ['an amount for a line', { ...validCart, lineItems: [{ id: 'li-1', unitPrice: 1 }] }],
+    ['more lines than the limit', { ...validCart, lineItems: Array(1001).fill({ id: 'li-1' }) }],
+    ['a field longer than its limit', { ...validCart, lineItems: [{ id: 'li-1', classification: 'x'.repeat(256) }] }],
   ])('it should refuse a cart transfer with %s', async (_case, payload) => {
     // Arrange
     const server = await app();

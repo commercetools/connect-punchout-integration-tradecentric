@@ -1,5 +1,5 @@
 import type { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
-import type { Session, SessionDraft } from '@core/clients/commercetools/types/session.type.js';
+import type { Session, SessionDraft, SessionUpdateAction } from '@core/clients/commercetools/types/session.type.js';
 import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
 
 /**
@@ -14,6 +14,10 @@ export interface SessionApi {
    * Reads a session, whatever its state. Fails with ErrorNotFound when it does not exist.
    */
   get(id: string): Promise<Session>;
+  /**
+   * Applies update actions to a session. Fails with ErrorNotFound when it does not exist.
+   */
+  update(id: string, actions: SessionUpdateAction[]): Promise<Session>;
 }
 
 export type SessionApiOptions = {
@@ -54,6 +58,16 @@ export class DefaultSessionApi implements SessionApi {
    */
   async get(id: string): Promise<Session> {
     return this.send('GET', `${this.baseUrl}/${encodeURIComponent(id)}`, undefined, id);
+  }
+
+  /**
+   * Applies update actions to a session, in order. The Session API takes no version, so the last update wins.
+   *
+   * @throws ErrorNotFound when no session has that id.
+   * @throws ErrorBadGateway when the Session API refuses or fails.
+   */
+  async update(id: string, actions: SessionUpdateAction[]): Promise<Session> {
+    return this.send('POST', `${this.baseUrl}/${encodeURIComponent(id)}`, { actions }, id);
   }
 
   /**

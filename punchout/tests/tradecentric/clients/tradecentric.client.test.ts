@@ -1,5 +1,6 @@
 import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
+import type { ReturnCartRequest } from '@tradecentric/clients/types/return-cart.type.js';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 
@@ -13,10 +14,11 @@ afterAll(() => server.close());
 
 const client = () => new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com/', timeoutMs: 1_000 });
 
-const returnCart = {
+const returnCart: ReturnCartRequest = {
   body: {
     total: 21,
     currency: 'USD',
+    data: { edit_mode: 0 },
     items: [
       {
         quantity: 2,
@@ -25,6 +27,8 @@ const returnCart = {
         description: 'Crane hook',
         unitprice: 10.5,
         currency: 'USD',
+        uom: 'EA',
+        classification: '24101600',
       },
     ],
   },

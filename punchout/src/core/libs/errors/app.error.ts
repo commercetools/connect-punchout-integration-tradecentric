@@ -51,6 +51,19 @@ export class ErrorInvalidInput extends AppError {
 }
 
 /**
+ * The request is valid, but the resource it acts on is not in a state that allows it, such as a cart that is no longer
+ * active.
+ */
+export class ErrorInvalidOperation extends AppError {
+  /**
+   * @param message what prevents the operation, in terms the caller can fix.
+   */
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super('InvalidOperation', 400, message, options);
+  }
+}
+
+/**
  * The caller did not prove who it is, or proved it with a credential that is not valid.
  */
 export class ErrorUnauthorized extends AppError {

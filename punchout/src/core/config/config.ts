@@ -1,6 +1,8 @@
 import { GeneratedKey, IssuedSecret, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
-import Type from 'typebox';
+import { ErrorConfiguration } from '@core/libs/errors/app.error.js';
+import Type, { type Static } from 'typebox';
+import { Value } from 'typebox/value';
 
 /**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
@@ -25,7 +27,45 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
   MERCHANT_ORDER_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
+  PRODUCT_ATTRIBUTES: Type.Optional(Type.String()),
 });
+
+/**
+ * The product attribute a cart line field is read from, when the cart transfer request does not give it.
+ */
+const AttributeName = () => Type.Optional(Type.String({ minLength: 1, maxLength: 256 }));
+
+/**
+ * What `PRODUCT_ATTRIBUTES` may hold: an attribute name for any of the cart line fields, and nothing else.
+ */
+const ProductAttributesSchema = Type.Object(
+  {
+    unitOfMeasure: AttributeName(),
+    classification: AttributeName(),
+    classificationDomain: AttributeName(),
+    manufacturer: AttributeName(),
+    manufacturerPartNumber: AttributeName(),
+    leadTimeDays: AttributeName(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * The product attribute each descriptive cart line field is read from.
+ */
+export type ProductAttributeNames = Required<Static<typeof ProductAttributesSchema>>;
+
+/**
+ * The attribute names the cart transfer reads when `PRODUCT_ATTRIBUTES` does not name others.
+ */
+export const DEFAULT_PRODUCT_ATTRIBUTES: ProductAttributeNames = {
+  unitOfMeasure: 'unit-of-measure',
+  classification: 'classification',
+  classificationDomain: 'classification-domain',
+  manufacturer: 'manufacturer',
+  manufacturerPartNumber: 'manufacturer-part-number',
+  leadTimeDays: 'lead-time-days',
+};
 
 /**
  * The configuration every connector built from the template needs.
@@ -79,6 +119,11 @@ export type CoreConfig = {
   merchantOrderUrl?: string;
 
   merchantTimeoutMs: number;
+
+  /**
+   * The product attributes the cart transfer reads a line's descriptive fields from.
+   */
+  productAttributes: ProductAttributeNames;
 };
 
 /**
@@ -107,5 +152,37 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     merchantBuyerUrl: variables.MERCHANT_BUYER_URL,
     merchantOrderUrl: variables.MERCHANT_ORDER_URL,
     merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
+    productAttributes: parseProductAttributes(variables.PRODUCT_ATTRIBUTES),
   };
+};
+
+/**
+ * The product attributes `PRODUCT_ATTRIBUTES` names, over the defaults.
+ *
+ * @param value the JSON object of the variable, if set.
+ * @throws ErrorConfiguration naming `PRODUCT_ATTRIBUTES` when it is not JSON or names an unknown field.
+ */
+const parseProductAttributes = (value: string | undefined): ProductAttributeNames => {
+  if (value === undefined) {
+    return DEFAULT_PRODUCT_ATTRIBUTES;
+  }
+
+  const parsed = parseJson(value);
+
+  if (!Value.Check(ProductAttributesSchema, parsed)) {
+    throw new ErrorConfiguration(['PRODUCT_ATTRIBUTES']);
+  }
+
+  return { ...DEFAULT_PRODUCT_ATTRIBUTES, ...parsed };
+};
+
+/**
+ * The value a JSON text holds, or undefined when it does not parse.
+ */
+const parseJson = (value: string): unknown => {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
 };

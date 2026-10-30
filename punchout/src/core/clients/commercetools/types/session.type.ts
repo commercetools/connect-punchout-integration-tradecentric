@@ -30,3 +30,11 @@ export type Session = {
   activeCart?: SessionCartRef;
   customer?: SessionCustomerRef;
 };
+
+/**
+ * A change to a session. `setMetadata` replaces the whole metadata, and `setCart` makes a cart the session's active
+ * cart.
+ */
+export type SessionUpdateAction =
+  | { action: 'setMetadata'; metadata: Record<string, unknown> }
+  | { action: 'setCart'; cartRef: { id: string } };

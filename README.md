@@ -63,9 +63,10 @@ sequenceDiagram
     M->>CT: Get the customer and sign the buyer in
     Note over R,CT: 2. Transfer the cart
     R->>M: Shop and transfer the cart
-    M->>CT: Get the cart
-    M->>C: POST /punchout-sessions/{id}/cart-transfers
+    M->>C: POST /punchout-sessions/{id}/cart-transfers with the cart id
+    C->>CT: Get the cart
     C->>TC: Return cart
+    C->>CT: Keep the cart and the transfer on the session
     C-->>M: redirectUrl
     M-->>R: Back to the e-procurement system
     Note over R,CT: 3. Purchase order
@@ -93,9 +94,9 @@ The session lives in the commercetools Session API for one hour. The start URL c
 
 ### 2. Transfer the cart
 
-The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the lines to the connector, which sends them to TradeCentric and answers with the URL to redirect the browser to.
+The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the connector the cart id, and the connector reads the cart from commercetools, builds the return cart from it, sends it to TradeCentric and answers with the URL to redirect the browser to. [Cart transfer](#cart-transfer) describes the request in full.
 
-Every line carries the merchant's `lineId`. It comes back on the purchase order line, so the order can be matched to the cart.
+Every line carries an external line id built from the cart id and the line's number. It comes back on the purchase order line, so the purchase order can be traced back to the transferred cart.
 
 ### 3. Purchase order
 
@@ -154,10 +155,74 @@ After the answer, the connector reads the cart again, with any change the mercha
 | TradeCentric | `POST /tradecentric/punchout-sessions` | Opens a session and answers `{ start_url }` |
 | TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }` |
 | Merchant system | `GET /punchout-sessions/{id}` | Reads the session at the start URL |
-| Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Sends the cart back and answers `{ redirectUrl }` |
+| Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Sends the buyer's cart back by its id and answers `{ redirectUrl }` |
 | Anyone | `GET /health` | Liveness |
 
 TradeCentric's routes answer in TradeCentric's own formats. The merchant API answers errors in the commercetools error format.
+
+## Cart transfer
+
+The merchant sends the id of the buyer's cart, and the connector reads the cart from commercetools and builds the return cart from it. Every amount comes from the cart and none from the merchant, so what reaches the e-procurement system is what commercetools priced. The merchant can still describe the cart in its own words, and anything it sends replaces what the connector would read from the cart:
+
+```json
+{
+  "cartId": "a1b2c3d4-e5f6-4711-8899-aabbccddeeff",
+  "shippingDescription": "Shipping estimate, FedEx 2Day",
+  "taxDescription": "Sales tax estimate",
+  "lineItems": [
+    {
+      "id": "<line item id>",
+      "description": "Low Arc Kitchen Faucet, chrome finish",
+      "unitOfMeasure": "EA",
+      "classification": "56101720",
+      "classificationDomain": "UNSPSC",
+      "manufacturer": "Kissler & Co. Inc.",
+      "manufacturerPartNumber": "77-1206",
+      "leadTimeDays": 3
+    }
+  ],
+  "customLineItems": [{ "id": "<custom line item id>", "classification": "80141600" }]
+}
+```
+
+Only `cartId` is required, and each line names a line item or custom line item of the cart by its `id`. The cart must belong to the session's customer and still be active.
+
+The connector sends the line items first and the custom line items after them, numbered from 1. Unit prices are net and after every discount. The connector takes the cart's net total, subtracts net shipping and spreads the rest over the lines by their totals, so the lines, shipping and tax add up to the cart's gross total whether the prices include tax or a discount applies to the whole cart. The descriptive fields of a line item come from its product's attributes, which `PRODUCT_ATTRIBUTES` names. An enum attribute gives its key and a localized text gives its value in the cart's locale, or in the project's first language when the cart has none.
+
+| TradeCentric field | Read from the cart | Overridden by |
+|---|---|---|
+| `total` | `taxedPrice.totalGross`, else `totalPrice` | |
+| `currency` | `totalPrice.currencyCode` | |
+| `data.edit_mode` | Always `0`, as a transferred cart cannot be edited | |
+| `data.shipping` | Net shipping: `shippingInfo.taxedPrice.totalNet`, else the price after any shipping discount, added up over every shipping address of a cart with several | |
+| `data.shipping_description` | The shipping method names | `shippingDescription` |
+| `data.tax` | `taxedPrice.totalTax`, left out when the cart has no tax yet | |
+| `data.tax_description` | The tax portions' names and rates, such as `NY 8.875%` | `taxDescription` |
+| `items[].supplierid` | The variant's SKU, or the slug of a custom line item | |
+| `items[].supplierauxid` | The cart id without dashes and the line's number, such as `a1b2c3d4e5f647118899aabbccddeeff-1`. It comes back on the purchase order line | |
+| `items[].quantity` | The line's quantity | |
+| `items[].unitprice` | The net unit price after every discount | |
+| `items[].description` | The line's name in the locale, else in any language | `description` |
+| `items[].language` | The cart's locale, else the project's first language | |
+| `items[].uom` | The `unitOfMeasure` attribute, else `EA` | `unitOfMeasure` |
+| `items[].classification` | The `classification` attribute | `classification` |
+| `items[].classdomain` | The `classificationDomain` attribute, else `UNSPSC` when the line has a classification | `classificationDomain` |
+| `items[].data.manufacturer` | The `manufacturer` attribute | `manufacturer` |
+| `items[].data.manufacturer_id` | The `manufacturerPartNumber` attribute | `manufacturerPartNumber` |
+| `items[].data.lead_time` | The `leadTimeDays` attribute, in days | `leadTimeDays` |
+| `items[].data.image_url` | The variant's first image | |
+
+Custom line items have no product, so their descriptive fields come only from the request, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line whose product has none.
+
+A session transfers one cart. Once TradeCentric accepts it, the connector keeps the cart as the session's cart and records the transfer in the session's metadata. Sending the same cart again answers the same `redirectUrl` without sending it twice, so a merchant can safely retry a request that timed out.
+
+The merchant API answers these errors:
+
+| Code | Status | When |
+|---|---|---|
+| `InvalidInput` | 400 | The body is not valid, or a line id is not a line of the cart |
+| `InvalidOperation` | 400 | The session already transferred another cart, the cart is no longer active, or a line has no classification. The message names those lines |
+| `ResourceNotFound` | 404 | The session does not exist or has expired, or the cart does not exist or is not the session customer's. The two cases look the same, so a cart id reveals nothing |
 
 ## Security
 
@@ -180,12 +245,13 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
 | `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
 | `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
+| `PRODUCT_ATTRIBUTES` | | Optional JSON object that names the product attributes the cart transfer reads. Its keys are `unitOfMeasure`, `classification`, `classificationDomain`, `manufacturer`, `manufacturerPartNumber` and `leadTimeDays`, and the attributes default to `unit-of-measure`, `classification`, `classification-domain`, `manufacturer`, `manufacturer-part-number` and `lead-time-days`. For example `{"classification":"eclass","unitOfMeasure":"sales-unit"}` reads those two from other attributes and keeps the defaults for the rest |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
 
-Every URL must be HTTPS, except `http://localhost` for local development, and the keys the connector generates must be at least 32 base64url characters. The connector refuses to start otherwise and names the variables at fault, never their values.
+Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `PRODUCT_ATTRIBUTES` must be a JSON object with only the keys above. The connector refuses to start otherwise and names the variables at fault, never their values.
 
 ## Running locally
 
@@ -194,7 +260,7 @@ Requires Node 24.
 ```sh
 cd punchout
 npm install
-cp .env.template .env           # fill CTP_* with an API client that has manage_sessions
+cp .env.template .env           # fill CTP_* with an API client that has the scopes in connect.yaml
 npm run --prefix ../tools generate-secrets   # writes the three keys to .env and prints them once
 npm run dev                     # http://localhost:8080/health
 ```

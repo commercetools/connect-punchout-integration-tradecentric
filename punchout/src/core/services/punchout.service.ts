@@ -161,7 +161,7 @@ export class PunchoutService {
     }
 
     const cart = await this.readBuyerCart(request, punchoutSession.customerId);
-    const transfer = await this.buildCartTransfer(cart, request);
+    const transfer = this.buildCartTransfer(cart, request);
 
     const answer = await punchoutGatewayService.sendCartTransfer(punchoutSession, transfer);
 
@@ -203,15 +203,13 @@ export class PunchoutService {
   }
 
   /**
-   * The cart transfer, with each line described by the request, else by what the field mapping finds in the cart, in
-   * the locale its name resolves to.
+   * The cart transfer, with each line described by the request, else by what the cart holds in the places
+   * `readCartFields` reads, in the locale its name resolves to.
    *
    * @throws ErrorInvalidOperation naming every line that has no classification, which the gateway requires.
    */
-  private async buildCartTransfer(cart: Cart, request: CartTransferRequest): Promise<CartTransfer> {
-    const { config, logger } = this.dependencies;
-
-    const fieldValues = await readCartFields(cart, config.cartFieldMapping, logger);
+  private buildCartTransfer(cart: Cart, request: CartTransferRequest): CartTransfer {
+    const fieldValues = readCartFields(cart);
     const transfer = convertCartTransfer(cart, request, { fieldValues });
 
     const lineNames = [

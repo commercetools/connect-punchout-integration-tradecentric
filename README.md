@@ -224,20 +224,22 @@ The merchant API answers these errors:
 
 ### Descriptive fields
 
-The connector reads the descriptive fields of each line from the cart with a [JSONata](https://jsonata.org) path. The path is evaluated against the line item or custom line item as commercetools returns it, with the whole cart available as `$cart`. `CART_FIELD_MAPPING` replaces the path of any field and the others keep their defaults, so `{"classification":"variant.attributes[name='eclass'].value"}` reads the classification from an `eclass` attribute. A value the request gives always wins over what the path finds, and the fallback applies only when neither has one.
+The connector reads the descriptive fields of each line from fixed places in the cart, and there is nothing to configure. A merchant that keeps them somewhere else sends them in the cart transfer request, which always wins over what the cart holds. When neither has a value, the field is left out, except for the unit of measure, which defaults to `EA`, and the classification scheme, which defaults to `UNSPSC` when the line has a classification.
 
-| Field | Default path | Fallback | Request override |
+Every place is named like the field itself, in camelCase. A line item has them in the attributes of its variant, and the lead time in a custom field of the line:
+
+| Field | Read from a line item | Read from a custom line item | Request override |
 |---|---|---|---|
-| `unitOfMeasure` | `variant.attributes[name='unit-of-measure'].value` | `EA` | `unitOfMeasure` |
-| `classification` | `variant.attributes[name='classification'].value` | | `classification` |
-| `classificationScheme` | `variant.attributes[name='classification-scheme'].value` | `UNSPSC`, when the line has a classification | `classificationScheme` |
-| `manufacturerName` | `variant.attributes[name='manufacturer'].value` | | `manufacturerName` |
-| `manufacturerPartNumber` | `variant.attributes[name='manufacturer-part-number'].value` | | `manufacturerPartNumber` |
-| `leadTimeDays` | `custom.fields.leadTimeDays` | | `leadTimeDays` |
+| `unitOfMeasure` | Variant attribute `unitOfMeasure` | Custom field `unitOfMeasure` | `unitOfMeasure` |
+| `classification` | Variant attribute `classification` | Custom field `classification` | `classification` |
+| `classificationScheme` | Variant attribute `classificationScheme` | Custom field `classificationScheme` | `classificationScheme` |
+| `manufacturerName` | Variant attribute `manufacturerName` | Custom field `manufacturerName` | `manufacturerName` |
+| `manufacturerPartNumber` | Variant attribute `manufacturerPartNumber` | Custom field `manufacturerPartNumber` | `manufacturerPartNumber` |
+| `leadTimeDays` | Custom field `leadTimeDays` of the line | Custom field `leadTimeDays` | `leadTimeDays` |
 
-Whatever a path finds is turned into a plain value. An enum gives its key, a localized text gives its value in the line's locale, a number or a boolean becomes text, a list gives its first usable element and empty text counts as nothing. The lead time must be a number of days that is not negative, and anything else counts as nothing. It lives on the line rather than on the product because it depends on the address and the stock. A path that fails or runs too long also counts as nothing, and the connector logs a warning that names the field and the line.
+A custom line item has no variant, so all of its fields are custom fields of the line, named like the fields themselves. A merchant that wants them needs a custom type for custom line items with those fields. The lead time is a field of the line rather than of the product because it depends on the address and the stock. The connector reads nothing else: the custom fields of a line item are not read apart from its lead time, and the attributes of a custom line item do not exist.
 
-Custom line items have no variant, so the attribute paths find nothing in them. Their descriptive fields come from the request or from paths that read the line itself or `$cart`, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line the paths find none for.
+Whatever the cart holds is turned into a plain value. An enum gives its key, a localized text gives its value in the line's locale, a number or a boolean becomes text, a list gives its first usable element and empty text counts as nothing. The lead time must be a number of days that is not negative, and anything else counts as nothing. TradeCentric requires a classification on every line, so the transfer fails with `InvalidOperation` and names the lines that have none.
 
 ## Security
 
@@ -260,13 +262,12 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
 | `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
 | `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
-| `CART_FIELD_MAPPING` | | Optional JSON object that gives the JSONata path of any [descriptive field](#descriptive-fields) of the cart transfer, such as `{"classification":"variant.attributes[name='eclass'].value"}`. Fields it leaves out keep their default paths |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
 
-Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `CART_FIELD_MAPPING` must be a JSON object whose keys are descriptive fields and whose values are paths that compile. The connector refuses to start otherwise and names the variables at fault, never their values.
+Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters. The connector refuses to start otherwise and names the variables at fault, never their values.
 
 ## Running locally
 

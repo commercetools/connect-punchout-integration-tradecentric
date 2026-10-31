@@ -1,4 +1,3 @@
-import { type CartFieldMapping, compileCartFieldMapping } from '@core/config/cart-field-mapping.js';
 import { GeneratedKey, IssuedSecret, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
 import Type from 'typebox';
@@ -26,7 +25,6 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
   MERCHANT_ORDER_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
-  CART_FIELD_MAPPING: Type.Optional(Type.String()),
 });
 
 /**
@@ -81,11 +79,6 @@ export type CoreConfig = {
   merchantOrderUrl?: string;
 
   merchantTimeoutMs: number;
-
-  /**
-   * The compiled JSONata path each descriptive field of a cart transfer line is read from.
-   */
-  cartFieldMapping: CartFieldMapping;
 };
 
 /**
@@ -114,6 +107,5 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     merchantBuyerUrl: variables.MERCHANT_BUYER_URL,
     merchantOrderUrl: variables.MERCHANT_ORDER_URL,
     merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
-    cartFieldMapping: compileCartFieldMapping(variables.CART_FIELD_MAPPING),
   };
 };

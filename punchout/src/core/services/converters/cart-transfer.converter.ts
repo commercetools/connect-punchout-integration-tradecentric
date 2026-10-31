@@ -16,7 +16,7 @@ import type {
 
 export type CartTransferOptions = {
   /**
-   * What the field mapping found for each line, by line id.
+   * What the cart holds for each line's descriptive fields, by line id.
    */
   fieldValues: CartFieldValues;
 };
@@ -59,7 +59,7 @@ const DEFAULT_LOCALE = 'en';
  *
  * @param cart the cart, as commercetools returns it.
  * @param request what the merchant says about the cart, by line id.
- * @param options what the field mapping found in the cart.
+ * @param options what the cart holds for each line's descriptive fields.
  */
 export const convertCartTransfer = (
   cart: Cart,
@@ -143,8 +143,7 @@ export const apportion = (total: number, weights: number[]): number[] => {
 };
 
 /**
- * The source of a transfer line from a line item, with the request's line of the same id and what the field mapping
- * found in it.
+ * The source of a transfer line from a line item, with the request's line of the same id and what the cart holds for it.
  */
 const convertLineItemSource = (
   lineItem: LineItem,
@@ -177,7 +176,7 @@ const convertCustomLineItemSource = (
 });
 
 /**
- * One transfer line: the request's value for each descriptive field, else what the field mapping found, else the
+ * One transfer line: the request's value for each descriptive field, else what the cart holds, else the
  * default. The line is described in the locale its name resolves to, which is also its language.
  */
 const convertCartTransferLine = (
@@ -293,7 +292,7 @@ const describeTax = (taxPortions: TaxPortion[]): string | undefined => {
 };
 
 /**
- * A value the field mapping found as text: text that is not empty, a number or a boolean as text, the key of an enum,
+ * A value read from the cart as text: text that is not empty, a number or a boolean as text, the key of an enum,
  * the locale's value of a localized text, or the first of a list that is any of these.
  */
 const normalizeText = (value: unknown, locale: string): string | undefined => {
@@ -303,7 +302,7 @@ const normalizeText = (value: unknown, locale: string): string | undefined => {
 };
 
 /**
- * A value the field mapping found as a lead time in days: a finite number that is not negative, or text that is one.
+ * A value read from the cart as a lead time in days: a finite number that is not negative, or text that is one.
  */
 const normalizeLeadTimeDays = (value: unknown, locale: string): number | undefined => {
   const normalized = normalizeValue(value, locale);
@@ -314,7 +313,7 @@ const normalizeLeadTimeDays = (value: unknown, locale: string): number | undefin
 };
 
 /**
- * A value the field mapping found as a single value: text that is not empty, a finite number or a boolean as it is, the
+ * A value read from the cart as a single value: text that is not empty, a finite number or a boolean as it is, the
  * key of an enum, the locale's value of a localized text, or the first element of a list that is any of these.
  */
 const normalizeValue = (value: unknown, locale: string): string | number | boolean | undefined => {

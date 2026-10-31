@@ -339,7 +339,7 @@ describe('PunchoutService.createCartTransfer', () => {
     expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
   });
 
-  test('it should describe the lines with what the field mapping finds in the cart', async () => {
+  test('it should describe the lines with what the cart holds in its fixed places', async () => {
     // Arrange
     const cart = aCart({
       lineItems: [

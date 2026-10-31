@@ -1,17 +1,13 @@
-import { compileCartFieldMapping } from '@core/config/cart-field-mapping.js';
 import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
 import { aCart, aCustomLineItem, aLineItem } from '@tests/helpers/cart.fixtures.js';
-import { fakeLogger } from '@tests/helpers/server.helper.js';
 
-const defaultMapping = compileCartFieldMapping(undefined);
-
-const leadTimeOf = (days: number) => ({
-  type: { typeId: 'type' as const, id: 'line-item-type' },
-  fields: { leadTimeDays: days },
+const customFields = (fields: Record<string, unknown>) => ({
+  type: { typeId: 'type' as const, id: 'line-type' },
+  fields,
 });
 
 describe('readCartFields', () => {
-  test("it should read a line item's fields from its variant's attributes and its lead time custom field", async () => {
+  test("it should read a line item's fields from its variant's attributes and its lead time custom field", () => {
     // Arrange
     const cart = aCart({
       lineItems: [
@@ -20,21 +16,21 @@ describe('readCartFields', () => {
             id: 1,
             sku: 'SKU-1',
             attributes: [
-              { name: 'unit-of-measure', value: { key: 'BX', label: 'Box' } },
+              { name: 'unitOfMeasure', value: { key: 'BX', label: 'Box' } },
               { name: 'classification', value: '24101600' },
-              { name: 'classification-scheme', value: 'ECLASS' },
-              { name: 'manufacturer', value: { 'en-US': 'Crane Inc.' } },
-              { name: 'manufacturer-part-number', value: 'MPN-77' },
-              { name: 'lead-time-days', value: 9 },
+              { name: 'classificationScheme', value: 'ECLASS' },
+              { name: 'manufacturerName', value: { 'en-US': 'Crane Inc.' } },
+              { name: 'manufacturerPartNumber', value: 'MPN-77' },
+              { name: 'leadTimeDays', value: 9 },
             ],
           },
-          custom: leadTimeOf(4),
+          custom: customFields({ leadTimeDays: 4 }),
         }),
       ],
     });
 
     // Act
-    const values = await readCartFields(cart, defaultMapping, fakeLogger());
+    const values = readCartFields(cart);
 
     // Assert
     expect(values).toEqual({
@@ -52,64 +48,72 @@ describe('readCartFields', () => {
     });
   });
 
-  test('it should read only the lead time of a custom line item, which has no variant', async () => {
-    // Arrange
-    const cart = aCart({ customLineItems: [aCustomLineItem({ custom: leadTimeOf(2) })] });
-
-    // Act
-    const values = await readCartFields(cart, defaultMapping, fakeLogger());
-
-    // Assert
-    expect(values.customLineItems).toEqual({ 'cli-1': { leadTimeDays: 2 } });
-  });
-
-  test('it should bind the cart as $cart', async () => {
+  test("it should read a custom line item's fields from its custom fields", () => {
     // Arrange
     const cart = aCart({
-      custom: { type: { typeId: 'type', id: 'cart-type' }, fields: { defaultClassification: '80141600' } },
-      customLineItems: [aCustomLineItem()],
+      customLineItems: [
+        aCustomLineItem({
+          custom: customFields({
+            unitOfMeasure: 'HUR',
+            classification: '80141600',
+            classificationScheme: 'UNSPSC',
+            manufacturerName: 'Crane Inc.',
+            manufacturerPartNumber: 'MPN-77',
+            leadTimeDays: 2,
+          }),
+        }),
+      ],
     });
-    const mapping = compileCartFieldMapping('{"classification":"$cart.custom.fields.defaultClassification"}');
 
     // Act
-    const values = await readCartFields(cart, mapping, fakeLogger());
+    const values = readCartFields(cart);
 
     // Assert
-    expect(values.lineItems['li-1']?.classification).toBe('80141600');
-    expect(values.customLineItems['cli-1']?.classification).toBe('80141600');
+    expect(values.customLineItems).toEqual({
+      'cli-1': {
+        unitOfMeasure: 'HUR',
+        classification: '80141600',
+        classificationScheme: 'UNSPSC',
+        manufacturerName: 'Crane Inc.',
+        manufacturerPartNumber: 'MPN-77',
+        leadTimeDays: 2,
+      },
+    });
   });
 
-  test('it should leave out a field whose path fails, and warn without the error message', async () => {
+  test('it should not read the custom fields of a line item, apart from its lead time', () => {
     // Arrange
-    const cart = aCart();
-    const logger = fakeLogger();
-    const mapping = compileCartFieldMapping(`{"manufacturerName":"$error('secret detail')"}`);
+    const cart = aCart({
+      lineItems: [aLineItem({ custom: customFields({ classification: '80141600', leadTimeDays: 3 }) })],
+    });
 
     // Act
-    const values = await readCartFields(cart, mapping, logger);
+    const values = readCartFields(cart);
 
     // Assert
-    expect(values.lineItems['li-1']).not.toHaveProperty('manufacturerName');
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ field: 'manufacturerName', lineId: 'li-1' }),
-      expect.any(String),
-    );
-    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('secret detail');
+    expect(values.lineItems['li-1']).toEqual({ leadTimeDays: 3 });
   });
 
-  test('it should stop a path that never ends', async () => {
+  test('it should not read the attributes of a custom line item, which has no variant', () => {
     // Arrange
-    const cart = aCart();
-    const logger = fakeLogger();
-    const mapping = compileCartFieldMapping(
-      '{"classification":"($loop := function($n) { $loop($n + 1) + 1 }; $loop(0))"}',
-    );
+    const cart = aCart({ customLineItems: [aCustomLineItem({ custom: customFields({ unitOfMeasure: 'HUR' }) })] });
 
     // Act
-    const values = await readCartFields(cart, mapping, logger);
+    const values = readCartFields(cart);
 
     // Assert
-    expect(values.lineItems['li-1']).not.toHaveProperty('classification');
-    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ field: 'classification' }), expect.any(String));
+    expect(values.customLineItems['cli-1']).toEqual({ unitOfMeasure: 'HUR' });
+  });
+
+  test('it should leave out the fields a line does not have', () => {
+    // Arrange
+    const cart = aCart({ customLineItems: [aCustomLineItem()] });
+
+    // Act
+    const values = readCartFields(cart);
+
+    // Assert
+    expect(values.lineItems['li-1']).toEqual({});
+    expect(values.customLineItems['cli-1']).toEqual({});
   });
 });

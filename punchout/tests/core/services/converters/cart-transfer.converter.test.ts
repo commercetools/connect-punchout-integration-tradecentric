@@ -102,7 +102,7 @@ describe('convertCartTransfer lines', () => {
     ]);
   });
 
-  test('it should describe a line with the values the field mapping found, normalized', () => {
+  test('it should describe a line with the values read from the cart, normalized', () => {
     // Arrange
     const cart = aCart({ locale: 'en-US' });
     const values = {

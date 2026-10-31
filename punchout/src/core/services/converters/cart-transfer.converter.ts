@@ -17,11 +17,6 @@ import type {
 
 export type CartTransferOptions = {
   /**
-   * The locale descriptions are read in: the cart's, or the project's first language.
-   */
-  locale: string;
-
-  /**
    * The product attributes the descriptive fields of a line item are read from.
    */
   productAttributes: ProductAttributeNames;
@@ -51,6 +46,11 @@ const DEFAULT_UNIT_OF_MEASURE = 'EA';
 const DEFAULT_CLASSIFICATION_DOMAIN = 'UNSPSC';
 
 /**
+ * The language of a line whose name has no value in any locale, in a cart without a locale.
+ */
+const DEFAULT_LOCALE = 'en';
+
+/**
  * Converts a commercetools cart into the cart the gateway receives. Every amount comes from the cart and the request
  * only overrides how lines, shipping and tax are described.
  *
@@ -60,7 +60,7 @@ const DEFAULT_CLASSIFICATION_DOMAIN = 'UNSPSC';
  *
  * @param cart the cart, as commercetools returns it.
  * @param request what the merchant says about the cart, by line id.
- * @param options the locale and the product attributes to read.
+ * @param options the product attributes to read.
  */
 export const convertCartTransfer = (
   cart: Cart,
@@ -91,6 +91,7 @@ export const convertCartTransfer = (
     convertCartTransferLine(source, {
       externalLineId: `${cart.id.replaceAll('-', '')}-${index + 1}`,
       unitPrice: toAmount(Math.max(0, Math.round((lineNetCents[index] ?? 0) / source.quantity))),
+      cartLocale: cart.locale,
       options,
     }),
   );
@@ -167,13 +168,15 @@ const convertCustomLineItemSource = (
 
 /**
  * One transfer line: the request's value for each descriptive field, else the product attribute, else the default.
+ * The line is described in the locale its name resolves to, which is also its language.
  */
 const convertCartTransferLine = (
   source: SourceLine,
-  line: { externalLineId: string; unitPrice: number; options: CartTransferOptions },
+  line: { externalLineId: string; unitPrice: number; cartLocale: string | undefined; options: CartTransferOptions },
 ): CartTransferLine => {
-  const { locale, productAttributes } = line.options;
+  const { productAttributes } = line.options;
   const request = source.request;
+  const locale = resolveLineLocale(source.name, line.cartLocale);
   const readText = (attributeName: string) => readTextAttribute(source.attributes, attributeName, locale);
 
   const classification = request?.classification ?? readText(productAttributes.classification);
@@ -198,6 +201,33 @@ const convertCartTransferLine = (
     imageUrl: source.imageUrl,
   });
 };
+
+/**
+ * The locale a line is described in, without asking commercetools: the cart's locale when the line's name has a value
+ * in it, else the name's first English locale (`en` or `en-*`) with a value, else its first locale with a value. A name
+ * with no value at all falls back to the cart's locale, else English.
+ *
+ * @param name the line's name.
+ * @param cartLocale the cart's locale, if it has one.
+ */
+const resolveLineLocale = (name: LocalizedString, cartLocale: string | undefined): string => {
+  const localesWithValue = Object.keys(name).filter((locale) => {
+    const value = name[locale];
+
+    return typeof value === 'string' && value !== '';
+  });
+
+  if (cartLocale && localesWithValue.includes(cartLocale)) {
+    return cartLocale;
+  }
+
+  return localesWithValue.find(isEnglishLocale) ?? localesWithValue[0] ?? cartLocale ?? DEFAULT_LOCALE;
+};
+
+/**
+ * Whether a locale is English: `en` or any `en-*`.
+ */
+const isEnglishLocale = (locale: string): boolean => locale === 'en' || locale.startsWith('en-');
 
 /**
  * The shipping of the cart: one per address of a cart shipped to several, else its single shipping, if any.

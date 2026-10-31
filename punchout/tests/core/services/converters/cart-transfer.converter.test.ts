@@ -12,7 +12,7 @@ import {
   usd,
 } from '@tests/helpers/cart.fixtures.js';
 
-const options = { locale: 'en-US', productAttributes: DEFAULT_PRODUCT_ATTRIBUTES };
+const options = { productAttributes: DEFAULT_PRODUCT_ATTRIBUTES };
 
 const classified = { classification: '24101600' };
 
@@ -228,15 +228,66 @@ describe('convertCartTransfer lines', () => {
     expect(transfer.lines[0]?.classificationDomain).toBeUndefined();
   });
 
-  test('it should describe a line in the first language it has when it has none in the locale', () => {
+  test("it should describe a line in the cart's locale when its name has a value in it", () => {
     // Arrange
-    const cart = aCart({ lineItems: [aLineItem({ name: { 'de-DE': 'Kranhaken' } })] });
+    const cart = aCart({
+      locale: 'de-DE',
+      lineItems: [aLineItem({ name: { 'en-US': 'Crane hook', 'de-DE': 'Kranhaken' } })],
+    });
 
     // Act
     const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
 
     // Assert
-    expect(transfer.lines[0]?.description).toBe('Kranhaken');
+    expect(transfer.lines[0]).toMatchObject({ description: 'Kranhaken', language: 'de-DE' });
+  });
+
+  test.each([
+    ['a locale its name has no value in', 'fr-FR'],
+    ['a locale its name has an empty value in', 'de-DE'],
+    ['no locale', undefined],
+  ])('it should describe a line in the first English locale of its name when the cart has %s', (_case, locale) => {
+    // Arrange
+    const cart = aCart({
+      locale,
+      lineItems: [aLineItem({ name: { 'de-DE': '', en: '', 'en-GB': 'Crane hook', 'en-US': 'Crane hook (US)' } })],
+    });
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+
+    // Assert
+    expect(transfer.lines[0]).toMatchObject({ description: 'Crane hook', language: 'en-GB' });
+  });
+
+  test('it should describe a line in the first locale of its name with a value when it has no English one', () => {
+    // Arrange
+    const cart = aCart({
+      locale: 'en-US',
+      lineItems: [aLineItem({ name: { 'de-DE': '', 'fr-FR': 'Crochet de grue', 'it-IT': 'Gancio per gru' } })],
+    });
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+
+    // Assert
+    expect(transfer.lines[0]).toMatchObject({ description: 'Crochet de grue', language: 'fr-FR' });
+  });
+
+  test("it should prefer the request's description, in the language of the line's name", () => {
+    // Arrange
+    const lineItem = aLineItem({ name: { 'de-DE': 'Kranhaken' } });
+    const cart = aCart({ locale: 'en-US', lineItems: [lineItem] });
+
+    // Act
+    const transfer = convertCartTransfer(
+      cart,
+      { cartId: cart.id, lineItems: [{ id: lineItem.id, description: 'Crane hook, 2 t' }] },
+      options,
+    );
+
+    // Assert
+    expect(transfer.lines[0]).toMatchObject({ description: 'Crane hook, 2 t', language: 'de-DE' });
   });
 });
 

@@ -187,7 +187,7 @@ The merchant sends the id of the buyer's cart, and the connector reads the cart 
 
 Only `cartId` is required, and each line names a line item or custom line item of the cart by its `id`. The cart must belong to the session's customer and still be active.
 
-The connector sends the line items first and the custom line items after them, numbered from 1. Unit prices are net and after every discount. The connector takes the cart's net total, subtracts net shipping and spreads the rest over the lines by their totals, so the lines, shipping and tax add up to the cart's gross total whether the prices include tax or a discount applies to the whole cart. The descriptive fields of a line item come from its product's attributes, which `PRODUCT_ATTRIBUTES` names. An enum attribute gives its key and a localized text gives its value in the cart's locale, or in the project's first language when the cart has none.
+The connector sends the line items first and the custom line items after them, numbered from 1. Unit prices are net and after every discount. The connector takes the cart's net total, subtracts net shipping and spreads the rest over the lines by their totals, so the lines, shipping and tax add up to the cart's gross total whether the prices include tax or a discount applies to the whole cart. The descriptive fields of a line item come from its product's attributes, which `PRODUCT_ATTRIBUTES` names. Each line is described in one locale, chosen without any extra call to commercetools: the cart's locale when the line's name has a value in it, otherwise the first English locale of the name (`en` or any `en-*`) that has a value, otherwise the first locale of the name that has one. That locale is the line's language, the name in it is its description, and a localized text attribute gives its value in it. An enum attribute gives its key.
 
 | TradeCentric field | Read from the cart | Overridden by |
 |---|---|---|
@@ -202,8 +202,8 @@ The connector sends the line items first and the custom line items after them, n
 | `items[].supplierauxid` | The cart id without dashes and the line's number, such as `a1b2c3d4e5f647118899aabbccddeeff-1`. It comes back on the purchase order line | |
 | `items[].quantity` | The line's quantity | |
 | `items[].unitprice` | The net unit price after every discount | |
-| `items[].description` | The line's name in the locale, else in any language | `description` |
-| `items[].language` | The cart's locale, else the project's first language | |
+| `items[].description` | The line's name in the line's locale | `description` |
+| `items[].language` | The line's locale: the cart's locale when the name has a value in it, else the name's first English locale with a value, else its first locale with a value | |
 | `items[].uom` | The `unitOfMeasure` attribute, else `EA` | `unitOfMeasure` |
 | `items[].classification` | The `classification` attribute | `classification` |
 | `items[].classdomain` | The `classificationDomain` attribute, else `UNSPSC` when the line has a classification | `classificationDomain` |

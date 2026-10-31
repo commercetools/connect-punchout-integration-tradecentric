@@ -160,7 +160,7 @@ export class PunchoutService {
     }
 
     const cart = await this.readBuyerCart(request, punchoutSession.customerId);
-    const transfer = await this.buildCartTransfer(cart, request);
+    const transfer = this.buildCartTransfer(cart, request);
 
     const answer = await punchoutGatewayService.sendCartTransfer(punchoutSession, transfer);
 
@@ -202,16 +202,14 @@ export class PunchoutService {
   }
 
   /**
-   * The cart transfer in the cart's locale, or the project's first language when the cart has none.
+   * The cart transfer, with each line described in the locale its name resolves to.
    *
    * @throws ErrorInvalidOperation naming every line that has no classification, which the gateway requires.
    */
-  private async buildCartTransfer(cart: Cart, request: CartTransferRequest): Promise<CartTransfer> {
-    const { commercetoolsClient, config } = this.dependencies;
-
-    const locale = cart.locale ?? (await commercetoolsClient.project.getSettings()).languages[0] ?? 'en';
-
-    const transfer = convertCartTransfer(cart, request, { locale, productAttributes: config.productAttributes });
+  private buildCartTransfer(cart: Cart, request: CartTransferRequest): CartTransfer {
+    const transfer = convertCartTransfer(cart, request, {
+      productAttributes: this.dependencies.config.productAttributes,
+    });
 
     const lineNames = [
       ...cart.lineItems.map((lineItem) => `line item ${lineItem.id}`),

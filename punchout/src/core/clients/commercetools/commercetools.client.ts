@@ -4,7 +4,6 @@ import { ClientBuilder, type Middleware, type RetryMiddlewareOptions } from '@co
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
 import { type CartApi, DefaultCartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import { type CustomerApi, DefaultCustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
-import { DefaultProjectApi, type ProjectApi } from '@core/clients/commercetools/apis/project.api.js';
 import { DefaultSessionApi, type SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 
 /**
@@ -24,7 +23,6 @@ export type ApiFactories = {
   session?: (dependencies: ApiDependencies) => SessionApi;
   customer?: (dependencies: ApiDependencies) => CustomerApi;
   cart?: (dependencies: ApiDependencies) => CartApi;
-  project?: (dependencies: ApiDependencies) => ProjectApi;
 };
 
 export type CommercetoolsClientOptions = {
@@ -67,7 +65,6 @@ export class CommercetoolsClient {
   private sessionApi: SessionApi | undefined;
   private customerApi: CustomerApi | undefined;
   private cartApi: CartApi | undefined;
-  private projectApi: ProjectApi | undefined;
   private readonly options: CommercetoolsClientOptions;
 
   /**
@@ -110,15 +107,6 @@ export class CommercetoolsClient {
     this.cartApi ??= this.options.apis?.cart?.(this.dependencies) ?? new DefaultCartApi(this.dependencies);
 
     return this.cartApi;
-  }
-
-  /**
-   * The Project API.
-   */
-  get project(): ProjectApi {
-    this.projectApi ??= this.options.apis?.project?.(this.dependencies) ?? new DefaultProjectApi(this.dependencies);
-
-    return this.projectApi;
   }
 }
 

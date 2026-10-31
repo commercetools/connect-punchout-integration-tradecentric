@@ -14,7 +14,6 @@ import {
   fakeCartApi,
   fakeCustomerApi,
   fakeLogger,
-  fakeProjectApi,
   fakePunchoutGatewayService,
   fakeSessionApi,
 } from '@tests/helpers/server.helper.js';
@@ -181,13 +180,12 @@ describe('PunchoutService.createCartTransfer', () => {
     } else {
       vi.mocked(cartApi.get).mockResolvedValue(options.cart ?? aCart());
     }
-    const projectApi = fakeProjectApi();
     const punchoutGatewayService = fakePunchoutGatewayService();
     vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
     const logger = fakeLogger();
-    const punchoutService = aPunchoutService({ sessionApi, cartApi, projectApi, punchoutGatewayService, logger });
+    const punchoutService = aPunchoutService({ sessionApi, cartApi, punchoutGatewayService, logger });
 
-    return { sessionApi, cartApi, projectApi, punchoutGatewayService, logger, punchoutService };
+    return { sessionApi, cartApi, punchoutGatewayService, logger, punchoutService };
   };
 
   test('it should send the cart it reads to the gateway with the session and answer its redirect url', async () => {
@@ -341,19 +339,18 @@ describe('PunchoutService.createCartTransfer', () => {
     expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
   });
 
-  test("it should describe the lines in the project's first language when the cart has no locale", async () => {
+  test('it should describe the lines in English when the cart has no locale', async () => {
     // Arrange
     const cart = aCart({
       locale: undefined,
       lineItems: [aLineItem({ name: { 'de-DE': 'Kranhaken', 'en-US': 'Hook' } })],
     });
-    const { projectApi, punchoutGatewayService, punchoutService } = transferWorld({ cart });
+    const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
 
     // Act
     await punchoutService.createCartTransfer('ses-1', request);
 
     // Assert
-    expect(projectApi.getSettings).toHaveBeenCalled();
     expect(punchoutGatewayService.sendCartTransfer).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ lines: [expect.objectContaining({ description: 'Hook', language: 'en-US' })] }),

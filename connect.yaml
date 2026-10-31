@@ -46,7 +46,6 @@ deployAs:
 inheritAs:
   apiClient:
     scopes:
-      - view_project_settings
       - manage_sessions
       - view_customers
       - view_business_units

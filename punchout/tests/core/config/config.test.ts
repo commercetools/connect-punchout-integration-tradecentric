@@ -1,5 +1,5 @@
 import { loadCoreConfig } from '@core/config/config.js';
-import { testConfig } from '@tests/helpers/config.helper.js';
+import { testConfig, testEnvironment } from '@tests/helpers/config.helper.js';
 
 describe('loadCoreConfig', () => {
   test('it should accept the test configuration', () => {
@@ -89,11 +89,22 @@ describe('loadCoreConfig', () => {
       MERCHANT_OUTBOUND_HMAC_KEY: 'merchant-hmac-key-0123456789abcdef012',
       MERCHANT_START_URL: 'https://shop.test/punchout/start',
       MERCHANT_ERROR_URL: 'https://shop.test/punchout/error',
-      MERCHANT_ORDER_URL: 'https://shop.test/orders',
     });
 
     // Assert
     expect(config).toMatchObject({ port: 8080, logLevel: 'info', merchantTimeoutMs: 30000 });
+  });
+
+  test('it should leave the hooks off when their URLs are not set', () => {
+    // Arrange
+    const { MERCHANT_ORDER_URL: _orderUrl, ...environment } = testEnvironment();
+
+    // Act
+    const config = loadCoreConfig(environment);
+
+    // Assert
+    expect(config.merchantBuyerUrl).toBeUndefined();
+    expect(config.merchantOrderUrl).toBeUndefined();
   });
 
   test('it should name the configuration after what it is, not after its environment variable', () => {

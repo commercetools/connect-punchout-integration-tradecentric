@@ -1,5 +1,5 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import { aCart } from '@tests/helpers/cart.fixtures.js';
 import {
   AUTH_URL,
@@ -45,10 +45,10 @@ describe('DefaultCartApi.get', () => {
     const cart = await cartApi().get('cart-1');
 
     // Assert
-    expect(cart?.id).toBe('cart-1');
+    expect(cart.id).toBe('cart-1');
   });
 
-  test('it should answer undefined when no cart has the id', async () => {
+  test('it should fail as not found when no cart has the id', async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -61,10 +61,10 @@ describe('DefaultCartApi.get', () => {
     );
 
     // Act
-    const cart = await cartApi().get('cart-404');
+    const act = cartApi().get('cart-404');
 
     // Assert
-    expect(cart).toBeUndefined();
+    await expect(act).rejects.toMatchObject({ constructor: ErrorNotFound, code: 'ResourceNotFound', httpStatus: 404 });
   });
 
   test('it should fail as a bad gateway when commercetools fails', async () => {

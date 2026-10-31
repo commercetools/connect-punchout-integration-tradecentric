@@ -176,7 +176,11 @@ describe('PunchoutService.createCartTransfer', () => {
     vi.mocked(sessionApi.get).mockResolvedValue(options.session ?? storedSession());
     vi.mocked(sessionApi.update).mockResolvedValue(storedSession());
     const cartApi = fakeCartApi();
-    vi.mocked(cartApi.get).mockResolvedValue('cart' in options ? options.cart : aCart());
+    if ('cart' in options && options.cart === undefined) {
+      vi.mocked(cartApi.get).mockRejectedValue(new ErrorNotFound('cart', request.cartId));
+    } else {
+      vi.mocked(cartApi.get).mockResolvedValue(options.cart ?? aCart());
+    }
     const projectApi = fakeProjectApi();
     const punchoutGatewayService = fakePunchoutGatewayService();
     vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });

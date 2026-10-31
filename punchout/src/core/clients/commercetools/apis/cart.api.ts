@@ -1,17 +1,18 @@
 import type { Cart } from '@commercetools/platform-sdk';
 import type { ApiDependencies } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
 
 /**
  * The carts of the project, as the connector reads them.
  */
 export interface CartApi {
   /**
-   * The cart with an id, or undefined when there is none.
+   * The cart with an id.
    *
+   * @throws ErrorNotFound when no cart has the id.
    * @throws ErrorBadGateway when commercetools fails.
    */
-  get(id: string): Promise<Cart | undefined>;
+  get(id: string): Promise<Cart>;
 }
 
 /**
@@ -28,16 +29,16 @@ export class DefaultCartApi implements CartApi {
   }
 
   /**
-   * Reads a cart by id. A cart commercetools does not find is undefined, not an error.
+   * Reads a cart by id.
    */
-  async get(id: string): Promise<Cart | undefined> {
+  async get(id: string): Promise<Cart> {
     try {
       const response = await this.dependencies.root.carts().withId({ ID: id }).get().execute();
 
       return response.body;
     } catch (cause: unknown) {
       if (isNotFound(cause)) {
-        return undefined;
+        throw new ErrorNotFound('cart', id, { cause });
       }
 
       throw new ErrorBadGateway('The commercetools Cart API failed', { cause });

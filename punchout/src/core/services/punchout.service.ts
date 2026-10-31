@@ -181,7 +181,7 @@ export class PunchoutService {
   private async readBuyerCart(request: CartTransferRequest, customerId: string): Promise<Cart> {
     const cart = await this.dependencies.commercetoolsClient.cart.get(request.cartId);
 
-    if (!cart || cart.customerId !== customerId) {
+    if (cart.customerId !== customerId) {
       throw new ErrorNotFound('cart', request.cartId);
     }
 

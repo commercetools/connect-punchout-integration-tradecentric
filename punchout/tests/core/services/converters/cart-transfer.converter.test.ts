@@ -109,7 +109,6 @@ describe('convertCartTransfer lines', () => {
               { name: 'classification-domain', value: { key: 'ECLASS', label: { 'en-US': 'eCl@ss' } } },
               { name: 'manufacturer', value: { 'de-DE': 'Kran GmbH', 'en-US': 'Crane Inc.' } },
               { name: 'manufacturer-part-number', value: 'MPN-77' },
-              { name: 'lead-time-days', value: 3 },
             ],
           },
         }),
@@ -126,8 +125,37 @@ describe('convertCartTransfer lines', () => {
       classificationDomain: 'ECLASS',
       manufacturer: 'Crane Inc.',
       manufacturerPartNumber: 'MPN-77',
-      leadTimeDays: 3,
     });
+  });
+
+  test("it should read the lead time from the line item's leadTimeDays custom field", () => {
+    // Arrange
+    const cart = aCart({
+      lineItems: [
+        aLineItem({
+          custom: { type: { typeId: 'type', id: 'line-item-type' }, fields: { leadTimeDays: 4 } },
+        }),
+      ],
+    });
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+
+    // Assert
+    expect(transfer.lines[0]?.leadTimeDays).toBe(4);
+  });
+
+  test('it should not read the lead time from a product attribute', () => {
+    // Arrange
+    const cart = aCart({
+      lineItems: [aLineItem({ variant: { id: 1, sku: 'SKU-1', attributes: [{ name: 'lead-time-days', value: 3 }] } })],
+    });
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+
+    // Assert
+    expect(transfer.lines[0]?.leadTimeDays).toBeUndefined();
   });
 
   test('it should read the attributes the configuration names', () => {

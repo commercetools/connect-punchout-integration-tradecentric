@@ -118,7 +118,6 @@ describe('loadCoreConfig', () => {
       classificationDomain: 'classification-domain',
       manufacturer: 'manufacturer',
       manufacturerPartNumber: 'manufacturer-part-number',
-      leadTimeDays: 'lead-time-days',
     });
   });
 
@@ -138,7 +137,8 @@ describe('loadCoreConfig', () => {
     ['JSON that does not parse', '{classification:eclass}'],
     ['an unknown field', '{"color":"colour"}'],
     ['an empty attribute name', '{"classification":""}'],
-    ['a value that is not a name', '{"leadTimeDays":3}'],
+    ['a value that is not a name', '{"classification":3}'],
+    ['the lead time, which is not a product attribute', '{"leadTimeDays":"lead-time-days"}'],
     ['a list', '["classification"]'],
   ])('it should refuse PRODUCT_ATTRIBUTES with %s', (_case, value) => {
     // Act

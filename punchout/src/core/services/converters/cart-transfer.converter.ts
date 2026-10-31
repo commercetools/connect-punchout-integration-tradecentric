@@ -31,9 +31,16 @@ type SourceLine = {
   totalCents: number;
   name: LocalizedString;
   attributes: Attribute[];
+  customFields: Record<string, unknown>;
   imageUrl?: string;
   request?: CartTransferLineRequest;
 };
+
+/**
+ * The custom field of a line item or custom line item that holds its lead time in days. The lead time depends on the
+ * line's address and stock, so it belongs to the line, not to the product.
+ */
+const LEAD_TIME_DAYS_FIELD = 'leadTimeDays';
 
 /**
  * The unit of measure of a line nothing else describes.
@@ -147,6 +154,7 @@ const convertLineItemSource = (lineItem: LineItem, requests: CartTransferLineReq
   totalCents: lineItem.totalPrice.centAmount,
   name: lineItem.name,
   attributes: lineItem.variant.attributes ?? [],
+  customFields: lineItem.custom?.fields ?? {},
   imageUrl: lineItem.variant.images?.[0]?.url,
   request: requests.find((request) => request.id === lineItem.id),
 });
@@ -163,11 +171,13 @@ const convertCustomLineItemSource = (
   totalCents: customLineItem.totalPrice.centAmount,
   name: customLineItem.name,
   attributes: [],
+  customFields: customLineItem.custom?.fields ?? {},
   request: requests.find((request) => request.id === customLineItem.id),
 });
 
 /**
- * One transfer line: the request's value for each descriptive field, else the product attribute, else the default.
+ * One transfer line: the request's value for each descriptive field, else the product attribute (the line item's
+ * custom field for the lead time), else the default.
  * The line is described in the locale its name resolves to, which is also its language.
  */
 const convertCartTransferLine = (
@@ -197,7 +207,7 @@ const convertCartTransferLine = (
     classificationDomain,
     manufacturer: request?.manufacturer ?? readText(productAttributes.manufacturer),
     manufacturerPartNumber: request?.manufacturerPartNumber ?? readText(productAttributes.manufacturerPartNumber),
-    leadTimeDays: request?.leadTimeDays ?? readNumberAttribute(source.attributes, productAttributes.leadTimeDays),
+    leadTimeDays: request?.leadTimeDays ?? readNumber(source.customFields[LEAD_TIME_DAYS_FIELD]),
     imageUrl: source.imageUrl,
   });
 };
@@ -309,11 +319,9 @@ const readTextAttribute = (attributes: Attribute[], name: string, locale: string
 };
 
 /**
- * A product attribute as a number: a number, or text that is one.
+ * A custom field value as a number: a number, or text that is one.
  */
-const readNumberAttribute = (attributes: Attribute[], name: string): number | undefined => {
-  const value = attributes.find((attribute) => attribute.name === name)?.value;
-
+const readNumber = (value: unknown): number | undefined => {
   if (typeof value === 'number') {
     return value;
   }

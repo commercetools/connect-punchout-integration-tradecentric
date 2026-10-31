@@ -45,7 +45,6 @@ const ProductAttributesSchema = Type.Object(
     classificationDomain: AttributeName(),
     manufacturer: AttributeName(),
     manufacturerPartNumber: AttributeName(),
-    leadTimeDays: AttributeName(),
   },
   { additionalProperties: false },
 );
@@ -64,7 +63,6 @@ export const DEFAULT_PRODUCT_ATTRIBUTES: ProductAttributeNames = {
   classificationDomain: 'classification-domain',
   manufacturer: 'manufacturer',
   manufacturerPartNumber: 'manufacturer-part-number',
-  leadTimeDays: 'lead-time-days',
 };
 
 /**

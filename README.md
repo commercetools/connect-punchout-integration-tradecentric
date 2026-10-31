@@ -209,10 +209,10 @@ The connector sends the line items first and the custom line items after them, n
 | `items[].classdomain` | The `classificationDomain` attribute, else `UNSPSC` when the line has a classification | `classificationDomain` |
 | `items[].data.manufacturer` | The `manufacturer` attribute | `manufacturer` |
 | `items[].data.manufacturer_id` | The `manufacturerPartNumber` attribute | `manufacturerPartNumber` |
-| `items[].data.lead_time` | The `leadTimeDays` attribute, in days | `leadTimeDays` |
+| `items[].data.lead_time` | The line's `leadTimeDays` custom field, in days. The lead time depends on the address and the stock, so it lives on the line item, not on the product | `leadTimeDays` |
 | `items[].data.image_url` | The variant's first image | |
 
-Custom line items have no product, so their descriptive fields come only from the request, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line whose product has none.
+Custom line items have no product, so their descriptive fields come only from the request, apart from the lead time in their `leadTimeDays` custom field, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line whose product has none.
 
 A session transfers one cart. Once TradeCentric accepts it, the connector keeps the cart as the session's cart and records the transfer in the session's metadata. Sending the same cart again answers the same `redirectUrl` without sending it twice, so a merchant can safely retry a request that timed out.
 
@@ -245,7 +245,7 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
 | `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
 | `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
-| `PRODUCT_ATTRIBUTES` | | Optional JSON object that names the product attributes the cart transfer reads. Its keys are `unitOfMeasure`, `classification`, `classificationDomain`, `manufacturer`, `manufacturerPartNumber` and `leadTimeDays`, and the attributes default to `unit-of-measure`, `classification`, `classification-domain`, `manufacturer`, `manufacturer-part-number` and `lead-time-days`. For example `{"classification":"eclass","unitOfMeasure":"sales-unit"}` reads those two from other attributes and keeps the defaults for the rest |
+| `PRODUCT_ATTRIBUTES` | | Optional JSON object that names the product attributes the cart transfer reads. Its keys are `unitOfMeasure`, `classification`, `classificationDomain`, `manufacturer` and `manufacturerPartNumber`, and the attributes default to `unit-of-measure`, `classification`, `classification-domain`, `manufacturer` and `manufacturer-part-number`. For example `{"classification":"eclass","unitOfMeasure":"sales-unit"}` reads those two from other attributes and keeps the defaults for the rest |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |

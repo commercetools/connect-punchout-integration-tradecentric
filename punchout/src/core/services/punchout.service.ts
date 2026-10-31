@@ -262,10 +262,11 @@ export class PunchoutService {
    * cart from its lines, at its prices, and creates the order from it after the order hook, if any. The new cart is
    * deleted when the order cannot be created.
    *
-   * @throws ErrorInvalidOperation when the purchase order does not come from one recent transferred cart, names a SKU
-   * that is not a published product, or commercetools refuses the cart or the order.
+   * @throws ErrorInvalidOperation when the purchase order does not come from one recent transferred cart, or names a SKU
+   * that is not a published product.
    * @throws ErrorInvalidInput with the merchant's message when the order hook refuses the order.
-   * @throws ErrorBadGateway when the order hook or commercetools fails.
+   * @throws ErrorBadGateway when the order hook fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   async createPurchaseOrder(order: PurchaseOrder): Promise<{ orderId: string }> {
     const { commercetoolsClient, logger } = this.dependencies;
@@ -329,11 +330,15 @@ export class PunchoutService {
     }
 
     const [cartId = ''] = cartIds;
-    const cart = await commercetoolsClient.cart.get(cartId);
+    const cart = await commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
+      if (cause instanceof ErrorNotFound) {
+        throw new ErrorInvalidOperation(`The cart '${cartId}' the purchase order comes from no longer exists`, {
+          cause,
+        });
+      }
 
-    if (!cart) {
-      throw new ErrorInvalidOperation(`The cart '${cartId}' the purchase order comes from no longer exists`);
-    }
+      throw cause;
+    });
 
     const maxAgeMs = config.purchaseOrderMaxCartAgeDays * MS_PER_DAY;
 
@@ -414,18 +419,20 @@ export class PunchoutService {
    * @throws ErrorInvalidOperation when the cart no longer exists.
    */
   private async readPurchaseOrderCart(cartId: string): Promise<Cart> {
-    const cart = await this.dependencies.commercetoolsClient.cart.get(cartId);
+    return this.dependencies.commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
+      if (cause instanceof ErrorNotFound) {
+        throw new ErrorInvalidOperation(`The cart '${cartId}' built from the purchase order no longer exists`, {
+          cause,
+        });
+      }
 
-    if (!cart) {
-      throw new ErrorInvalidOperation(`The cart '${cartId}' built from the purchase order no longer exists`);
-    }
-
-    return cart;
+      throw cause;
+    });
   }
 
   /**
-   * Deletes the new cart of a purchase order that did not become an order. A failure is logged and not thrown, so the
-   * caller answers the failure that stopped the order.
+   * Deletes the new cart of a purchase order that did not become an order. A cart that no longer exists needs nothing.
+   * A failure is logged and not thrown, so the caller answers the failure that stopped the order.
    */
   private async deletePurchaseOrderCart(cartId: string): Promise<void> {
     const { commercetoolsClient, logger } = this.dependencies;
@@ -433,10 +440,14 @@ export class PunchoutService {
     try {
       const cart = await commercetoolsClient.cart.get(cartId);
 
-      if (cart && cart.cartState === 'Active') {
+      if (cart.cartState === 'Active') {
         await commercetoolsClient.cart.delete({ id: cart.id, version: cart.version });
       }
     } catch (cause: unknown) {
+      if (cause instanceof ErrorNotFound) {
+        return;
+      }
+
       logger.warn({ cartId, cause }, 'The cart built from the purchase order could not be deleted');
     }
   }

@@ -1,7 +1,6 @@
 import type { ProductProjection } from '@commercetools/platform-sdk';
+import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
 import { quotePredicateText } from '@core/clients/commercetools/apis/query-predicate.js';
-import type { ApiDependencies } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 
 /**
  * How many SKUs one query asks for, so the predicate stays short and the products fit in one page.
@@ -15,7 +14,7 @@ export interface ProductApi {
   /**
    * The SKUs, of those given, that a variant of a published product has.
    *
-   * @throws ErrorBadGateway when commercetools fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   findPublishedSkus(skus: string[]): Promise<string[]>;
 }
@@ -23,12 +22,7 @@ export interface ProductApi {
 /**
  * The Product Projections API on the commercetools platform SDK.
  */
-export class DefaultProductApi implements ProductApi {
-  /**
-   * @param dependencies the platform SDK root, shared with the rest of the client.
-   */
-  constructor(private readonly dependencies: ApiDependencies) {}
-
+export class DefaultProductApi extends CommercetoolsBaseApi implements ProductApi {
   /**
    * Queries the current product projections by SKU, 100 SKUs at a time.
    */
@@ -57,20 +51,16 @@ export class DefaultProductApi implements ProductApi {
   private async queryBySkus(skus: string[]): Promise<ProductProjection[]> {
     const skuList = skus.map(quotePredicateText).join(', ');
 
-    const response = await this.dependencies.root
-      .productProjections()
-      .get({
+    const page = await this.executeRequest(
+      this.dependencies.root.productProjections().get({
         queryArgs: {
           where: `masterVariant(sku in (${skuList})) or variants(sku in (${skuList}))`,
           staged: false,
           limit: 500,
         },
-      })
-      .execute()
-      .catch((cause: unknown) => {
-        throw new ErrorBadGateway('The commercetools Product Projections API failed', { cause });
-      });
+      }),
+    );
 
-    return response.body.results;
+    return page.results;
   }
 }

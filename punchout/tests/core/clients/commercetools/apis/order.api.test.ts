@@ -1,5 +1,5 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway, ErrorInvalidOperation } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { anOrder } from '@tests/helpers/cart.fixtures.js';
 import {
   AUTH_URL,
@@ -93,7 +93,7 @@ describe('DefaultOrderApi.findByPurchaseOrderNumber', () => {
     expect(order).toBeUndefined();
   });
 
-  test('it should fail as a bad gateway when commercetools fails', async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -104,7 +104,12 @@ describe('DefaultOrderApi.findByPurchaseOrderNumber', () => {
     const act = orderApi().findByPurchaseOrderNumber('PO-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 500,
+      message: 'boom',
+    });
   });
 });
 
@@ -148,7 +153,7 @@ describe('DefaultOrderApi.createFromCart', () => {
     expect(bodies).toEqual([{ cart: { typeId: 'cart', id: 'cart-2' }, version: 4 }]);
   });
 
-  test("it should fail as an invalid operation with commercetools' message when commercetools refuses the cart", async () => {
+  test("it should keep commercetools' error when commercetools refuses the cart", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -160,12 +165,14 @@ describe('DefaultOrderApi.createFromCart', () => {
 
     // Assert
     await expect(act).rejects.toMatchObject({
-      constructor: ErrorInvalidOperation,
+      constructor: CommercetoolsApiError,
+      code: 'OutOfStock',
+      httpStatus: 400,
       message: 'Some line items are out of stock',
     });
   });
 
-  test('it should fail as a bad gateway when commercetools fails', async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -176,6 +183,11 @@ describe('DefaultOrderApi.createFromCart', () => {
     const act = orderApi().createFromCart({ id: 'cart-2', version: 4 });
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 503,
+      message: 'boom',
+    });
   });
 });

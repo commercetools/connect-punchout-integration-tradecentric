@@ -111,7 +111,7 @@ The original cart only proves that the purchase order comes from a punchout and 
 
 The connector then calls the [order hook](#order-hook), if it is configured, reads the cart again with any change the merchant made, and creates the order from it, with the merchant's order number when the hook gave one. It answers TradeCentric with `{ "order_id": "…" }`, the order number or else the order id. If anything fails after the new cart exists and before the order does, the connector deletes the new cart, so a retry starts clean.
 
-A refusal reaches TradeCentric as `400 { "error": "…" }` with the reason, such as the SKUs that are not products, and a failure of the merchant system or commercetools as `502 { "error": "…" }`.
+A refusal reaches TradeCentric as `400 { "error": "…" }` with the reason, such as the SKUs that are not products, a failure of the merchant system as `502 { "error": "…" }`, and a commercetools error with commercetools' own status and message.
 
 ## Hooks
 

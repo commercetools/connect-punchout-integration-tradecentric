@@ -1,4 +1,5 @@
 import type { Cart } from '@commercetools/platform-sdk';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import { loadCoreConfig } from '@core/config/config.js';
 import {
@@ -631,35 +632,52 @@ describe('PunchoutService.createPurchaseOrder', () => {
   test('it should delete the new cart when commercetools refuses to create the order', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(new ErrorInvalidOperation('Out of stock'));
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
+    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, code: 'OutOfStock' });
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
   });
 
   test('it should delete the new cart when the external prices cannot be set', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.cartApi.update).mockRejectedValue(new ErrorInvalidOperation('No line item'));
+    vi.mocked(setup.cartApi.update).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'No line item', errors: [{ code: 'InvalidOperation' }] },
+      }),
+    );
     const order = aCorePurchaseOrder({ lines: [aPurchaseOrderLine({ unitPrice: 92.5 })] });
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
+    await expect(act).rejects.toBeInstanceOf(CommercetoolsApiError);
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
   });
 
   test('it should keep the original failure and log a warning when the new cart cannot be deleted', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(new ErrorInvalidOperation('Out of stock'));
-    vi.mocked(setup.cartApi.delete).mockRejectedValue(new ErrorBadGateway('The commercetools Cart API failed'));
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+    vi.mocked(setup.cartApi.delete).mockRejectedValue(
+      new CommercetoolsApiError({ statusCode: 500, body: { message: 'The commercetools Cart API failed' } }),
+    );
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
@@ -670,6 +688,38 @@ describe('PunchoutService.createPurchaseOrder', () => {
       expect.objectContaining({ cartId: NEW_CART_ID }),
       expect.stringContaining('could not be deleted'),
     );
+  });
+
+  test('it should keep the original failure without a warning when the new cart no longer exists', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+    const readCart = vi.mocked(setup.cartApi.get).getMockImplementation();
+    let newCartReads = 0;
+    vi.mocked(setup.cartApi.get).mockImplementation(async (id) => {
+      if (id === NEW_CART_ID) {
+        newCartReads += 1;
+      }
+
+      if (newCartReads > 1) {
+        throw new ErrorNotFound('cart', id);
+      }
+
+      return readCart ? readCart(id) : aCart({ id });
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
+    expect(setup.cartApi.delete).not.toHaveBeenCalled();
+    expect(setup.logger.warn).not.toHaveBeenCalled();
   });
 
   test('it should refuse a purchase order whose lines carry no line id of a transferred cart', async () => {

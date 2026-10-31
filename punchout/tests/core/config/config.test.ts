@@ -107,6 +107,34 @@ describe('loadCoreConfig', () => {
     expect(config.merchantOrderUrl).toBeUndefined();
   });
 
+  test('it should keep the original cart of a purchase order valid for 60 days by default', () => {
+    // Act
+    const config = testConfig();
+
+    // Assert
+    expect(config.purchaseOrderMaxCartAgeDays).toBe(60);
+  });
+
+  test('it should take the age PURCHASE_ORDER_MAX_CART_AGE_DAYS sets', () => {
+    // Act
+    const config = testConfig({ PURCHASE_ORDER_MAX_CART_AGE_DAYS: '90' });
+
+    // Assert
+    expect(config.purchaseOrderMaxCartAgeDays).toBe(90);
+  });
+
+  test.each([
+    ['zero', '0'],
+    ['a negative number', '-5'],
+    ['a text', 'two months'],
+  ])('it should refuse PURCHASE_ORDER_MAX_CART_AGE_DAYS with %s', (_case, value) => {
+    // Act
+    const act = () => testConfig({ PURCHASE_ORDER_MAX_CART_AGE_DAYS: value });
+
+    // Assert
+    expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
+  });
+
   test('it should name the configuration after what it is, not after its environment variable', () => {
     // Act
     const config = testConfig();

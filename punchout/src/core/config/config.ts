@@ -25,6 +25,7 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
   MERCHANT_ORDER_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
+  PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
 });
 
 /**
@@ -79,6 +80,11 @@ export type CoreConfig = {
   merchantOrderUrl?: string;
 
   merchantTimeoutMs: number;
+
+  /**
+   * How many days after its creation a transferred cart can still be the origin of a purchase order.
+   */
+  purchaseOrderMaxCartAgeDays: number;
 };
 
 /**
@@ -107,5 +113,6 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     merchantBuyerUrl: variables.MERCHANT_BUYER_URL,
     merchantOrderUrl: variables.MERCHANT_ORDER_URL,
     merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
+    purchaseOrderMaxCartAgeDays: variables.PURCHASE_ORDER_MAX_CART_AGE_DAYS,
   };
 };

@@ -1,8 +1,11 @@
 import type { CartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import type { CustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
+import type { OrderApi } from '@core/clients/commercetools/apis/order.api.js';
+import type { ProductApi } from '@core/clients/commercetools/apis/product.api.js';
 import type { SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { MerchantClient } from '@core/clients/merchant.client.js';
+import type { CoreConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { createServer } from '@core/server/server.js';
@@ -43,25 +46,65 @@ export const fakeCustomerApi = (): CustomerApi => ({
  */
 export const fakeCartApi = (): CartApi => ({
   get: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
 });
 
+/**
+ * An Order API whose calls can be asserted, with no order yet.
+ */
+export const fakeOrderApi = (): OrderApi => ({
+  findByPurchaseOrderNumber: vi.fn().mockResolvedValue(undefined),
+  createFromCart: vi.fn(),
+});
+
+/**
+ * A Product API whose calls can be asserted, where every SKU is a published product's.
+ */
+export const fakeProductApi = (): ProductApi => ({
+  findPublishedSkus: vi.fn(async (skus: string[]) => skus),
+});
+
+/**
+ * A merchant client on the test configuration whose calls can be asserted. It fails unless a test says what the
+ * merchant answers.
+ */
+export const fakeMerchantClient = (): MerchantClient => {
+  const config = testConfig();
+  const merchantClient = new MerchantClient({
+    hmacKey: config.merchantOutboundHmacKey,
+    timeoutMs: config.merchantTimeoutMs,
+    correlationId: () => undefined,
+  });
+  vi.spyOn(merchantClient, 'post').mockRejectedValue(new Error('The test did not expect a merchant call'));
+
+  return merchantClient;
+};
+
 export type PunchoutServiceTestOptions = {
+  config?: CoreConfig;
   logger?: Logger;
   sessionApi?: SessionApi;
   customerApi?: CustomerApi;
   cartApi?: CartApi;
+  orderApi?: OrderApi;
+  productApi?: ProductApi;
+  merchantClient?: MerchantClient;
   punchoutGatewayService?: PunchoutGatewayService;
 };
 
 /**
- * A PunchOut service on the test configuration, with fakes for the commercetools APIs and the gateway service unless
- * given.
+ * A PunchOut service on the test configuration, with fakes for the commercetools APIs, the merchant client and the
+ * gateway service unless given.
  */
 export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): PunchoutService => {
-  const config = testConfig();
+  const config = options.config ?? testConfig();
   const sessionApi = options.sessionApi ?? fakeSessionApi();
   const customerApi = options.customerApi ?? fakeCustomerApi();
   const cartApi = options.cartApi ?? fakeCartApi();
+  const orderApi = options.orderApi ?? fakeOrderApi();
+  const productApi = options.productApi ?? fakeProductApi();
 
   return new PunchoutService({
     config,
@@ -78,13 +121,11 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
         session: () => sessionApi,
         customer: () => customerApi,
         cart: () => cartApi,
+        order: () => orderApi,
+        product: () => productApi,
       },
     }),
-    merchantClient: new MerchantClient({
-      hmacKey: config.merchantOutboundHmacKey,
-      timeoutMs: config.merchantTimeoutMs,
-      correlationId: () => undefined,
-    }),
+    merchantClient: options.merchantClient ?? fakeMerchantClient(),
     punchoutGatewayService: options.punchoutGatewayService ?? fakePunchoutGatewayService(),
     logger: options.logger ?? fakeLogger(),
   });

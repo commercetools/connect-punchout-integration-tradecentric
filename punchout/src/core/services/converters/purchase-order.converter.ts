@@ -1,4 +1,5 @@
 import type { BaseAddress, Cart, CartDraft, CartSetLineItemPriceAction, LineItem } from '@commercetools/platform-sdk';
+import { convertExternalLineIdToCartLine } from '@core/services/converters/external-line-id.converter.js';
 import type { Address, PurchaseOrder } from '@core/services/types/punchout.type.js';
 
 /**
@@ -71,6 +72,33 @@ const convertExternalPriceAction = (lineItem: LineItem, unitPrice: number): Cart
     },
   ];
 };
+
+/**
+ * The SKUs of the purchase order lines whose unit price has changed since the cart was transferred. A unit price is the
+ * price of the product before tax and discounts, so it is the line item's price, not what its total works out to. The
+ * line of the transferred cart comes from the line id the purchase order line carries, and lines without one, or whose
+ * line id is not one of a line item, are left out because there is nothing to compare them with.
+ *
+ * @param originalCart the cart the buyer transferred.
+ * @param cart the cart `convertPurchaseOrderCartDraft` built, as commercetools priced it now.
+ * @param order the purchase order the cart was built from.
+ */
+export const findChangedPriceSkus = (originalCart: Cart, cart: Cart, order: PurchaseOrder): string[] =>
+  order.lines.flatMap((line, index) => {
+    const cartLine = line.lineId ? convertExternalLineIdToCartLine(line.lineId) : undefined;
+    const originalLineItem = cartLine ? originalCart.lineItems[cartLine.lineNumber - 1] : undefined;
+    const lineItem = cart.lineItems.find((item) => item.key === lineItemKey(index));
+
+    if (!originalLineItem || !lineItem) {
+      return [];
+    }
+
+    const { centAmount, currencyCode } = originalLineItem.price.value;
+    const unchanged =
+      lineItem.price.value.centAmount === centAmount && lineItem.price.value.currencyCode === currencyCode;
+
+    return unchanged ? [] : [line.sku ?? lineItem.variant.sku ?? lineItem.productId];
+  });
 
 /**
  * The key of the line item built from the purchase order line at a position.

@@ -1,9 +1,10 @@
 import {
   convertExternalPriceActions,
   convertPurchaseOrderCartDraft,
+  findChangedPriceSkus,
 } from '@core/services/converters/purchase-order.converter.js';
 import { aCart, aLineItem, aShippingInfo, money, usd } from '@tests/helpers/cart.fixtures.js';
-import { aCorePurchaseOrder, aPurchaseOrderLine } from '@tests/helpers/purchase-order.fixtures.js';
+import { aCorePurchaseOrder, aPurchaseOrderLine, ORIGINAL_CART_ID } from '@tests/helpers/purchase-order.fixtures.js';
 
 const originalCart = aCart({
   customerId: 'cus-1',
@@ -208,5 +209,121 @@ describe('convertExternalPriceActions', () => {
 
     // Assert
     expect(actions).toEqual([]);
+  });
+});
+
+describe('findChangedPriceSkus', () => {
+  const listPrice = (centAmount: number, currencyCode = 'USD') => ({
+    id: 'price-1',
+    value: money(centAmount, currencyCode),
+  });
+
+  const externalLineId = (lineNumber: number) => `${ORIGINAL_CART_ID.replaceAll('-', '')}-${lineNumber}`;
+
+  test('it should name the SKU of a line whose unit price, before tax and discounts, is not the one the buyer was sent', () => {
+    // Arrange
+    const original = aCart({ lineItems: [aLineItem({ price: listPrice(10000) })] });
+    const rebuilt = aCart({ lineItems: [aLineItem({ key: 'line-1', price: listPrice(12000) })] });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, aCorePurchaseOrder());
+
+    // Assert
+    expect(skus).toEqual(['SKU-1']);
+  });
+
+  test('it should leave out a line whose unit price is the same', () => {
+    // Arrange
+    const original = aCart({ lineItems: [aLineItem({ price: listPrice(10000) })] });
+    const rebuilt = aCart({ lineItems: [aLineItem({ key: 'line-1', price: listPrice(10000) })] });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, aCorePurchaseOrder());
+
+    // Assert
+    expect(skus).toEqual([]);
+  });
+
+  test('it should ignore the discounts and the taxes of both lines', () => {
+    // Arrange
+    const original = aCart({
+      lineItems: [
+        aLineItem({
+          price: {
+            ...listPrice(10000),
+            discounted: { value: usd(8000), discount: { typeId: 'product-discount', id: 'd-1' } },
+          },
+        }),
+      ],
+    });
+    const rebuilt = aCart({
+      lineItems: [aLineItem({ key: 'line-1', price: listPrice(10000), totalPrice: usd(5000) })],
+    });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, aCorePurchaseOrder());
+
+    // Assert
+    expect(skus).toEqual([]);
+  });
+
+  test('it should count a price in another currency as changed', () => {
+    // Arrange
+    const original = aCart({ lineItems: [aLineItem({ price: listPrice(10000, 'USD') })] });
+    const rebuilt = aCart({ lineItems: [aLineItem({ key: 'line-1', price: listPrice(10000, 'EUR') })] });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, aCorePurchaseOrder());
+
+    // Assert
+    expect(skus).toEqual(['SKU-1']);
+  });
+
+  test('it should match each line to the line of the transferred cart its line id points to', () => {
+    // Arrange
+    const original = aCart({
+      lineItems: [
+        aLineItem({ id: 'li-1', price: listPrice(10000) }),
+        aLineItem({ id: 'li-2', variant: { id: 1, sku: 'SKU-2' }, price: listPrice(5000) }),
+      ],
+    });
+    const rebuilt = aCart({
+      lineItems: [
+        aLineItem({ key: 'line-1', variant: { id: 1, sku: 'SKU-2' }, price: listPrice(6000) }),
+        aLineItem({ key: 'line-2', price: listPrice(10000) }),
+      ],
+    });
+    const order = aCorePurchaseOrder({
+      lines: [
+        aPurchaseOrderLine({ sku: 'SKU-2', lineId: externalLineId(2) }),
+        aPurchaseOrderLine({ sku: 'SKU-1', lineId: externalLineId(1) }),
+      ],
+    });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, order);
+
+    // Assert
+    expect(skus).toEqual(['SKU-2']);
+  });
+
+  test('it should leave out a line without a line id, or one that is not a line item of the transferred cart', () => {
+    // Arrange
+    const original = aCart({ lineItems: [aLineItem({ price: listPrice(10000) })] });
+    const rebuilt = aCart({
+      lineItems: [
+        aLineItem({ key: 'line-1', price: listPrice(12000) }),
+        aLineItem({ key: 'line-2', price: listPrice(12000) }),
+      ],
+    });
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine({ lineId: undefined }), aPurchaseOrderLine({ lineId: externalLineId(2) })],
+    });
+
+    // Act
+    const skus = findChangedPriceSkus(original, rebuilt, order);
+
+    // Assert
+    expect(skus).toEqual([]);
   });
 });

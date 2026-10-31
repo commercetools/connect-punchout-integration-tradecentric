@@ -28,7 +28,7 @@ deployAs:
           required: false
           default: https://connect.tradecentric.com
         - key: PURCHASE_ORDER_MAX_CART_AGE_DAYS
-          description: Optional. How many days after its creation a transferred cart can still become an order through a purchase order. 60 by default
+          description: Optional. How many days after its creation a transferred cart's purchase order is accepted without its prices being compared again, and refused when a price changed after that. 60 by default. The cart's custom field purchaseOrderMaxAgeDays replaces it
           required: false
           default: "60"
       securedConfiguration:

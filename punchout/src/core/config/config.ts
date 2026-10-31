@@ -82,7 +82,8 @@ export type CoreConfig = {
   merchantTimeoutMs: number;
 
   /**
-   * How many days after its creation a transferred cart can still be the origin of a purchase order.
+   * How many days after its creation a transferred cart's purchase order is accepted without comparing prices, and
+   * refused when a price has changed after that. The cart's custom field `purchaseOrderMaxAgeDays` replaces it.
    */
   purchaseOrderMaxCartAgeDays: number;
 };

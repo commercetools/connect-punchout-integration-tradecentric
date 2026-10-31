@@ -17,8 +17,10 @@ import { convertExternalLineIdToCartLine } from '@core/services/converters/exter
 import {
   convertExternalPriceActions,
   convertPurchaseOrderCartDraft,
+  findChangedPriceSkus,
 } from '@core/services/converters/purchase-order.converter.js';
 import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
+import { readPurchaseOrderMaxAgeDays } from '@core/services/readers/purchase-order-max-age.reader.js';
 import type {
   CartTransfer,
   CartTransferLineRequest,
@@ -258,12 +260,13 @@ export class PunchoutService {
   /**
    * Step 3: turns an approved purchase order into an order and answers its order number, or its id when it has none.
    * A purchase order delivered again answers the order the first delivery created. The purchase order must come from
-   * a cart transferred within the configured number of days, and it wins over that cart: the connector builds a new
-   * cart from its lines, at its prices, and creates the order from it after the order hook, if any. The new cart is
-   * deleted when the order cannot be created.
+   * a transferred cart, and a cart older than its days passes only if the price of every product is the one it was
+   * transferred with. The purchase order wins over that cart: the connector builds a new cart from its lines, at its
+   * prices, and creates the order from it after the order hook, if any. The new cart is deleted when the order cannot be
+   * created.
    *
-   * @throws ErrorInvalidOperation when the purchase order does not come from one recent transferred cart, or names a SKU
-   * that is not a published product.
+   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, names a SKU that is
+   * not a published product, or comes from a cart older than its days whose prices have changed.
    * @throws ErrorInvalidInput with the merchant's message when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
@@ -289,6 +292,7 @@ export class PunchoutService {
     logger.info({ ...logContext, cartId: cart.id, originalCartId: originalCart.id }, 'Purchase order cart created');
 
     try {
+      this.checkStalePrices(originalCart, cart, order);
       await this.setPurchaseOrderPrices(cart, order);
 
       const orderNumber = await this.callOrderHook(cart.id, order);
@@ -312,10 +316,10 @@ export class PunchoutService {
    * The cart the purchase order comes from, found by the external line ids its lines carry.
    *
    * @throws ErrorInvalidOperation when no line carries the line id of a transferred cart, the lines come from
-   * different carts, or the cart no longer exists or is older than the configured number of days.
+   * different carts, or the cart no longer exists.
    */
   private async readOriginalCart(order: PurchaseOrder): Promise<Cart> {
-    const { commercetoolsClient, config } = this.dependencies;
+    const { commercetoolsClient } = this.dependencies;
 
     const cartIds = findOriginalCartIds(order);
 
@@ -340,15 +344,32 @@ export class PunchoutService {
       throw cause;
     });
 
-    const maxAgeMs = config.purchaseOrderMaxCartAgeDays * MS_PER_DAY;
+    return cart;
+  }
 
-    if (Date.now() - Date.parse(cart.createdAt) > maxAgeMs) {
-      throw new ErrorInvalidOperation(
-        `The cart '${cartId}' the purchase order comes from was created more than ${config.purchaseOrderMaxCartAgeDays} days ago`,
-      );
+  /**
+   * Refuses a purchase order whose original cart is older than its days, when the price of any product has changed
+   * since. The days are the cart's custom field `purchaseOrderMaxAgeDays`, else the configured default. A cart that is
+   * not older, or whose prices are the same, passes.
+   *
+   * @throws ErrorInvalidOperation naming the SKUs whose price has changed.
+   */
+  private checkStalePrices(originalCart: Cart, cart: Cart, order: PurchaseOrder): void {
+    const { config } = this.dependencies;
+
+    const maxAgeDays = readPurchaseOrderMaxAgeDays(originalCart) ?? config.purchaseOrderMaxCartAgeDays;
+
+    if (Date.now() - Date.parse(originalCart.createdAt) <= maxAgeDays * MS_PER_DAY) {
+      return;
     }
 
-    return cart;
+    const changedSkus = findChangedPriceSkus(originalCart, cart, order);
+
+    if (changedSkus.length > 0) {
+      throw new ErrorInvalidOperation(
+        `The cart '${originalCart.id}' the purchase order comes from was created more than ${maxAgeDays} days ago and the price of these SKUs has changed since: ${changedSkus.join(', ')}`,
+      );
+    }
   }
 
   /**

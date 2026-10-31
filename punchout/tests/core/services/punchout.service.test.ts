@@ -399,16 +399,27 @@ describe('PunchoutService.createPurchaseOrder', () => {
    * The commercetools APIs and the merchant client of a purchase order that goes through: the original cart exists,
    * the new cart is created as `NEW_CART_ID` and the order is created from it.
    */
-  const purchaseOrderSetup = () => {
+  const purchaseOrderSetup = (
+    options: { newListPriceCents?: number; originalCustomFields?: Record<string, unknown> } = {},
+  ) => {
     const originalCart = aCart({
       businessUnit: { typeId: 'business-unit', key: 'buyer-corp' },
       store: { typeId: 'store', key: 'b2b-us' },
       country: 'US',
+      custom: options.originalCustomFields
+        ? { type: { typeId: 'type', id: 'cart-type' }, fields: options.originalCustomFields }
+        : undefined,
     });
     const newCart = aCart({
       id: NEW_CART_ID,
       version: 1,
-      lineItems: [aLineItem({ id: 'new-li-1', key: 'line-1' })],
+      lineItems: [
+        aLineItem({
+          id: 'new-li-1',
+          key: 'line-1',
+          price: { id: 'price-1', value: usd(options.newListPriceCents ?? 10000) },
+        }),
+      ],
       purchaseOrderNumber: 'PO-123',
     });
 
@@ -782,9 +793,9 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.cartApi.create).not.toHaveBeenCalled();
   });
 
-  test('it should refuse a purchase order whose original cart is older than the configured days', async () => {
+  test('it should refuse a purchase order whose original cart is older than the configured days and whose price changed', async () => {
     // Arrange
-    const setup = purchaseOrderSetup();
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
     vi.setSystemTime(new Date('2026-12-27T10:00:01.000Z'));
 
     // Act
@@ -793,14 +804,27 @@ describe('PunchoutService.createPurchaseOrder', () => {
     // Assert
     await expect(act).rejects.toMatchObject({
       constructor: ErrorInvalidOperation,
-      message: expect.stringContaining('60 days'),
+      message: expect.stringMatching(/60 days.*SKU-1/),
     });
-    expect(setup.cartApi.create).not.toHaveBeenCalled();
+    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
   });
 
-  test('it should accept an original cart exactly as old as the configured days', async () => {
+  test('it should accept a purchase order whose original cart is older than the configured days when no price changed', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
+    vi.setSystemTime(new Date('2026-12-27T10:00:01.000Z'));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should accept a changed price while the original cart is not older than the configured days', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
     vi.setSystemTime(new Date('2026-12-27T10:00:00.000Z'));
 
     // Act
@@ -812,7 +836,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
   test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {
     // Arrange
-    const setup = purchaseOrderSetup();
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
     vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
 
     // Act
@@ -822,6 +846,36 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
     // Assert
     await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+  });
+
+  test('it should take the cart age from the purchaseOrderMaxAgeDays custom field of the original cart over the default', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({
+      newListPriceCents: 12000,
+      originalCustomFields: { purchaseOrderMaxAgeDays: 3 },
+    });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+  });
+
+  test('it should use the default days when the custom field of the original cart is not valid', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({
+      newListPriceCents: 12000,
+      originalCustomFields: { purchaseOrderMaxAgeDays: 0 },
+    });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
   });
 
   test('it should refuse a purchase order naming a SKU that is not a published product', async () => {

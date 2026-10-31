@@ -1,6 +1,7 @@
 import type { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
+import { readCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Session, SessionDraft, SessionUpdateAction } from '@core/clients/commercetools/types/session.type.js';
-import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
 
 /**
  * The commercetools Session API, as the rest of the connector depends on it.
@@ -46,7 +47,7 @@ export class DefaultSessionApi implements SessionApi {
    * Creates a session.
    *
    * @param draft the metadata to keep, and optionally the cart and the customer.
-   * @throws ErrorBadGateway when the Session API refuses or fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async create(draft: SessionDraft): Promise<Session> {
     return this.send('POST', this.baseUrl, draft);
@@ -56,7 +57,7 @@ export class DefaultSessionApi implements SessionApi {
    * Reads a session, whatever its state.
    *
    * @throws ErrorNotFound when no session has that id.
-   * @throws ErrorBadGateway when the Session API fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async get(id: string): Promise<Session> {
     return this.send('GET', `${this.baseUrl}/${encodeURIComponent(id)}`, undefined, id);
@@ -66,7 +67,7 @@ export class DefaultSessionApi implements SessionApi {
    * Applies update actions to a session, in order. The Session API takes no version, so the last update wins.
    *
    * @throws ErrorNotFound when no session has that id.
-   * @throws ErrorBadGateway when the Session API refuses or fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async update(id: string, actions: SessionUpdateAction[]): Promise<Session> {
     return this.send('POST', `${this.baseUrl}/${encodeURIComponent(id)}`, { actions }, id);
@@ -88,9 +89,7 @@ export class DefaultSessionApi implements SessionApi {
     }
 
     if (!response.ok) {
-      throw new ErrorBadGateway('The commercetools Session API failed', {
-        privateFields: { method, status: response.status, body: await response.text() },
-      });
+      throw await readCommercetoolsApiError(response);
     }
 
     return (await response.json()) as Session;
@@ -110,7 +109,7 @@ export class DefaultSessionApi implements SessionApi {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }).catch((cause: unknown) => {
-      throw new ErrorBadGateway('The commercetools Session API could not be reached', { cause });
+      throw new ErrorGeneral('The commercetools Session API could not be reached', { cause });
     });
   }
 }

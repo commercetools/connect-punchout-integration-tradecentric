@@ -1,5 +1,5 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import {
   AUTH_URL,
   CLIENT_ID,
@@ -57,7 +57,7 @@ describe('DefaultProjectApi.getSettings', () => {
     expect(reads).toBe(1);
   });
 
-  test('it should fail as a bad gateway when commercetools fails', async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -68,6 +68,11 @@ describe('DefaultProjectApi.getSettings', () => {
     const act = projectApi().getSettings();
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 500,
+      message: 'boom',
+    });
   });
 });

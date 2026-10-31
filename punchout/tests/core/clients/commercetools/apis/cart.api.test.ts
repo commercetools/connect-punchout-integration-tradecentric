@@ -1,5 +1,6 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import { aCart } from '@tests/helpers/cart.fixtures.js';
 import {
   AUTH_URL,
@@ -67,7 +68,7 @@ describe('DefaultCartApi.get', () => {
     await expect(act).rejects.toMatchObject({ constructor: ErrorNotFound, code: 'ResourceNotFound', httpStatus: 404 });
   });
 
-  test('it should fail as a bad gateway when commercetools fails', async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -78,6 +79,25 @@ describe('DefaultCartApi.get', () => {
     const act = cartApi().get('cart-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 500,
+      message: 'boom',
+    });
+  });
+
+  test('it should fail as a general error when commercetools cannot be reached', async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.get(`${CARTS}/cart-1`, () => HttpResponse.error()),
+    );
+
+    // Act
+    const act = cartApi().get('cart-1');
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
   });
 });

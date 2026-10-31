@@ -1,6 +1,7 @@
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
 import { DefaultSessionApi } from '@core/clients/commercetools/apis/session.api.js';
-import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { ErrorNotFound } from '@core/libs/errors/app.error.js';
 import {
   AUTH_URL,
   aSession,
@@ -144,7 +145,7 @@ describe('DefaultSessionApi.get', () => {
     expect(session).toEqual(aSession());
   });
 
-  test('it should fail as a bad gateway when the Session API fails', async () => {
+  test("it should keep the Session API's error when it fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -155,7 +156,11 @@ describe('DefaultSessionApi.get', () => {
     const act = sessionApi().get('ses-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
-    await expect(sessionApi().get('ses-1')).rejects.toMatchObject({ privateFields: { status: 503 } });
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 503,
+      message: 'boom',
+    });
   });
 });

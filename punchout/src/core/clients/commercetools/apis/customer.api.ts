@@ -1,5 +1,4 @@
-import type { ApiDependencies } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
 
 /**
  * The customer fields the connector needs.
@@ -15,7 +14,7 @@ export interface CustomerApi {
   /**
    * The customer with an email, compared without case, or undefined when there is none.
    *
-   * @throws ErrorBadGateway when commercetools fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   findByEmail(email: string): Promise<CustomerSummary | undefined>;
 }
@@ -23,16 +22,7 @@ export interface CustomerApi {
 /**
  * The Customer API on the commercetools platform SDK.
  */
-export class DefaultCustomerApi implements CustomerApi {
-  private readonly dependencies: ApiDependencies;
-
-  /**
-   * @param dependencies the platform SDK root, shared with the rest of the client.
-   */
-  constructor(dependencies: ApiDependencies) {
-    this.dependencies = dependencies;
-  }
-
+export class DefaultCustomerApi extends CommercetoolsBaseApi implements CustomerApi {
   /**
    * Looks the customer up by `lowercaseEmail`. Quotes and backslashes in the email are escaped, so it cannot change
    * the predicate.
@@ -40,15 +30,11 @@ export class DefaultCustomerApi implements CustomerApi {
   async findByEmail(email: string): Promise<CustomerSummary | undefined> {
     const escapedEmail = email.toLowerCase().replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 
-    const response = await this.dependencies.root
-      .customers()
-      .get({ queryArgs: { where: `lowercaseEmail="${escapedEmail}"`, limit: 1 } })
-      .execute()
-      .catch((cause: unknown) => {
-        throw new ErrorBadGateway('The commercetools Customer API failed', { cause });
-      });
+    const page = await this.executeRequest(
+      this.dependencies.root.customers().get({ queryArgs: { where: `lowercaseEmail="${escapedEmail}"`, limit: 1 } }),
+    );
 
-    const customer = response.body.results[0];
+    const customer = page.results[0];
 
     return customer ? { id: customer.id } : undefined;
   }

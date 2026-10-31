@@ -1,3 +1,4 @@
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { ErrorInvalidInput, ErrorPunchoutRefused, ErrorUnauthorized } from '@core/libs/errors/app.error.js';
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { aPunchoutService, createTestServer, fakeLogger } from '@tests/helpers/server.helper.js';
@@ -291,6 +292,29 @@ describe('POST /tradecentric/purchase-orders', () => {
     // Assert
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: 'SKU 45L017 is discontinued' });
+  });
+
+  test("it should answer a commercetools error in TradeCentric's format, with commercetools' status", async () => {
+    // Arrange
+    const { server, punchoutService } = await app();
+    vi.mocked(punchoutService.createPurchaseOrder).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Some line items are out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/tradecentric/purchase-orders',
+      headers: auth,
+      payload: aPurchaseOrder(),
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'Some line items are out of stock' });
   });
 
   test('it should refuse an order without lines', async () => {

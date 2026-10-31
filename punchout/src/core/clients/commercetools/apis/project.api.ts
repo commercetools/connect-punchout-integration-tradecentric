@@ -1,5 +1,4 @@
-import type { ApiDependencies } from '@core/clients/commercetools/commercetools.client.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
 
 /**
  * The project settings the connector needs.
@@ -18,7 +17,7 @@ export interface ProjectApi {
   /**
    * The project's settings.
    *
-   * @throws ErrorBadGateway when commercetools fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   getSettings(): Promise<ProjectSettings>;
 }
@@ -26,16 +25,8 @@ export interface ProjectApi {
 /**
  * The Project API on the commercetools platform SDK. Project settings rarely change, so they are read once and kept.
  */
-export class DefaultProjectApi implements ProjectApi {
+export class DefaultProjectApi extends CommercetoolsBaseApi implements ProjectApi {
   private settings: ProjectSettings | undefined;
-  private readonly dependencies: ApiDependencies;
-
-  /**
-   * @param dependencies the platform SDK root, shared with the rest of the client.
-   */
-  constructor(dependencies: ApiDependencies) {
-    this.dependencies = dependencies;
-  }
 
   /**
    * Reads the project on the first call and answers the same settings afterwards.
@@ -45,14 +36,9 @@ export class DefaultProjectApi implements ProjectApi {
       return this.settings;
     }
 
-    const response = await this.dependencies.root
-      .get()
-      .execute()
-      .catch((cause: unknown) => {
-        throw new ErrorBadGateway('The commercetools Project API failed', { cause });
-      });
+    const project = await this.executeRequest(this.dependencies.root.get());
 
-    this.settings = { languages: response.body.languages };
+    this.settings = { languages: project.languages };
 
     return this.settings;
   }

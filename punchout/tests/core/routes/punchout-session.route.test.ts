@@ -1,3 +1,4 @@
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { punchoutSessionRoute } from '@core/routes/punchout-session.route.js';
@@ -21,7 +22,7 @@ const validCart = {
   lineItems: [{ id: 'li-1', classification: '24101600', leadTimeDays: 3 }],
 };
 
-const app = async (logger: Logger = fakeLogger()) => {
+const app = async (logger: Logger = fakeLogger(), cartFailure?: Error) => {
   const sessionApi = fakeSessionApi();
   vi.mocked(sessionApi.get).mockResolvedValue(
     aSession({
@@ -43,7 +44,11 @@ const app = async (logger: Logger = fakeLogger()) => {
   vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
   vi.mocked(sessionApi.update).mockResolvedValue(aSession());
   const cartApi = fakeCartApi();
-  vi.mocked(cartApi.get).mockResolvedValue(aCart());
+  if (cartFailure) {
+    vi.mocked(cartApi.get).mockRejectedValue(cartFailure);
+  } else {
+    vi.mocked(cartApi.get).mockResolvedValue(aCart());
+  }
   const punchoutService = aPunchoutService({ logger, sessionApi, cartApi, punchoutGatewayService });
   const server = await createTestServer(logger);
 
@@ -126,6 +131,34 @@ describe('punchout session routes', () => {
     // Assert
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ redirectUrl: 'https://tc.test/return' });
+  });
+
+  test("it should answer a commercetools error with commercetools' code, message and status", async () => {
+    // Arrange
+    const failure = new CommercetoolsApiError({
+      statusCode: 503,
+      body: {
+        message: 'Service unavailable',
+        errors: [{ code: 'ServiceUnavailable', message: 'Service unavailable' }],
+      },
+    });
+    const server = await app(fakeLogger(), failure);
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/punchout-sessions/ses-1/cart-transfers',
+      headers: auth,
+      payload: validCart,
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      statusCode: 503,
+      message: 'Service unavailable',
+      errors: [{ code: 'ServiceUnavailable', message: 'Service unavailable' }],
+    });
   });
 
   test.each([

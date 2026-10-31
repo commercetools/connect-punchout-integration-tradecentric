@@ -18,10 +18,14 @@ export type TradeCentricClientOptions = {
  * types is `TradeCentricService`'s job.
  */
 export class TradeCentricClient {
+  private readonly options: TradeCentricClientOptions;
+
   /**
    * @param options TradeCentric's API URL and the timeout of each call.
    */
-  constructor(private readonly options: TradeCentricClientOptions) {}
+  constructor(options: TradeCentricClientOptions) {
+    this.options = options;
+  }
 
   /**
    * Posts a return cart to the session's return path, handing the cart back to the buyer's e-procurement system.

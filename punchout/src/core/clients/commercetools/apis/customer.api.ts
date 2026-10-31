@@ -24,10 +24,14 @@ export interface CustomerApi {
  * The Customer API on the commercetools platform SDK.
  */
 export class DefaultCustomerApi implements CustomerApi {
+  private readonly dependencies: ApiDependencies;
+
   /**
    * @param dependencies the platform SDK root, shared with the rest of the client.
    */
-  constructor(private readonly dependencies: ApiDependencies) {}
+  constructor(dependencies: ApiDependencies) {
+    this.dependencies = dependencies;
+  }
 
   /**
    * Looks the customer up by `lowercaseEmail`. Quotes and backslashes in the email are escaped, so it cannot change

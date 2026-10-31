@@ -28,11 +28,14 @@ export interface ProjectApi {
  */
 export class DefaultProjectApi implements ProjectApi {
   private settings: ProjectSettings | undefined;
+  private readonly dependencies: ApiDependencies;
 
   /**
    * @param dependencies the platform SDK root, shared with the rest of the client.
    */
-  constructor(private readonly dependencies: ApiDependencies) {}
+  constructor(dependencies: ApiDependencies) {
+    this.dependencies = dependencies;
+  }
 
   /**
    * Reads the project on the first call and answers the same settings afterwards.

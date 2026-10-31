@@ -35,10 +35,14 @@ export type PunchoutServiceDependencies = {
  * `createPunchoutSession` and `createPurchaseOrder`; the punchout session routes call the rest.
  */
 export class PunchoutService {
+  protected readonly dependencies: PunchoutServiceDependencies;
+
   /**
    * @param dependencies the systems the flow talks to.
    */
-  constructor(protected readonly dependencies: PunchoutServiceDependencies) {}
+  constructor(dependencies: PunchoutServiceDependencies) {
+    this.dependencies = dependencies;
+  }
 
   /**
    * Step 1: finds the buyer's commercetools customer by email, keeps the session in the commercetools Session API,

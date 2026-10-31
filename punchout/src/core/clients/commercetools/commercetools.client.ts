@@ -68,11 +68,13 @@ export class CommercetoolsClient {
   private customerApi: CustomerApi | undefined;
   private cartApi: CartApi | undefined;
   private projectApi: ProjectApi | undefined;
+  private readonly options: CommercetoolsClientOptions;
 
   /**
    * @param options credentials, hosts and the extension points of the client.
    */
-  constructor(private readonly options: CommercetoolsClientOptions) {
+  constructor(options: CommercetoolsClientOptions) {
+    this.options = options;
     const tokens = new AccessTokenProvider({
       authUrl: options.authUrl,
       clientId: options.clientId,

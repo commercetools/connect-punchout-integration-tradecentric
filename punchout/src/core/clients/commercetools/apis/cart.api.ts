@@ -18,10 +18,14 @@ export interface CartApi {
  * The Cart API on the commercetools platform SDK.
  */
 export class DefaultCartApi implements CartApi {
+  private readonly dependencies: ApiDependencies;
+
   /**
    * @param dependencies the platform SDK root, shared with the rest of the client.
    */
-  constructor(private readonly dependencies: ApiDependencies) {}
+  constructor(dependencies: ApiDependencies) {
+    this.dependencies = dependencies;
+  }
 
   /**
    * Reads a cart by id. A cart commercetools does not find is undefined, not an error.

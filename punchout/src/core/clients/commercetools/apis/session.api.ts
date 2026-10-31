@@ -32,11 +32,13 @@ export type SessionApiOptions = {
  */
 export class DefaultSessionApi implements SessionApi {
   private readonly baseUrl: string;
+  private readonly options: SessionApiOptions;
 
   /**
    * @param options where the Session API is and how to authenticate against it.
    */
-  constructor(private readonly options: SessionApiOptions) {
+  constructor(options: SessionApiOptions) {
+    this.options = options;
     this.baseUrl = `${options.sessionUrl.replace(/\/+$/, '')}/${options.projectKey}/sessions`;
   }
 

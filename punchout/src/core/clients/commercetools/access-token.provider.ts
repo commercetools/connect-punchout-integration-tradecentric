@@ -23,11 +23,13 @@ const EXPIRY_MARGIN_MS = 60_000;
 export class AccessTokenProvider {
   private token: { value: string; expiresAt: number } | undefined;
   private readonly now: () => number;
+  private readonly options: AccessTokenProviderOptions;
 
   /**
    * @param options the API client's credentials and where to exchange them.
    */
-  constructor(private readonly options: AccessTokenProviderOptions) {
+  constructor(options: AccessTokenProviderOptions) {
+    this.options = options;
     this.now = options.now ?? Date.now;
   }
 

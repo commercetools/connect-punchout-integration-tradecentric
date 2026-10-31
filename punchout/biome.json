@@ -23,7 +23,8 @@
       "style": {
         "useImportType": "error",
         "noNonNullAssertion": "error",
-        "useBlockStatements": "error"
+        "useBlockStatements": "error",
+        "noParameterProperties": "error"
       },
       "suspicious": {
         "noExplicitAny": "error"

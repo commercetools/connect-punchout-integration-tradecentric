@@ -11,10 +11,14 @@ const SKIPPED_PATHS = ['/health'];
  * query string out, so nothing a caller puts there reaches the logs.
  */
 export class AccessLogHook {
+  private readonly logger: Logger;
+
   /**
    * @param logger where each request is logged.
    */
-  constructor(private readonly logger: Logger) {}
+  constructor(logger: Logger) {
+    this.logger = logger;
+  }
 
   /**
    * The hook to register on the server's `onResponse`.

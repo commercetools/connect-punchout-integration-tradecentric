@@ -12,10 +12,14 @@ export const API_KEY_HEADER = 'x-api-key';
  * `onRequest` option, so the request is refused before its body is read.
  */
 export class ApiKeyAuthenticationHook {
+  private readonly expectedKey: string;
+
   /**
    * @param expectedKey the API key shared with the caller.
    */
-  constructor(private readonly expectedKey: string) {}
+  constructor(expectedKey: string) {
+    this.expectedKey = expectedKey;
+  }
 
   /**
    * The hook to declare on a route. The comparison takes the same time whatever key is sent, so it does not leak how

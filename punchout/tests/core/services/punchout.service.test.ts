@@ -214,7 +214,7 @@ describe('PunchoutService.createCartTransfer', () => {
             language: 'en-US',
             unitOfMeasure: 'EA',
             classification: '24101600',
-            classificationDomain: 'UNSPSC',
+            classificationScheme: 'UNSPSC',
           },
         ],
       },
@@ -337,6 +337,32 @@ describe('PunchoutService.createCartTransfer', () => {
       message: expect.stringMatching(/SKU-1.*li-1.*handling-fee.*cli-1/),
     });
     expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+  });
+
+  test('it should describe the lines with what the field mapping finds in the cart', async () => {
+    // Arrange
+    const cart = aCart({
+      lineItems: [
+        aLineItem({
+          variant: { id: 1, sku: 'SKU-1', attributes: [{ name: 'classification', value: '24101600' }] },
+          custom: { type: { typeId: 'type', id: 'line-item-type' }, fields: { leadTimeDays: 4 } },
+        }),
+      ],
+    });
+    const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
+
+    // Act
+    await punchoutService.createCartTransfer('ses-1', { cartId });
+
+    // Assert
+    expect(punchoutGatewayService.sendCartTransfer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        lines: [
+          expect.objectContaining({ classification: '24101600', classificationScheme: 'UNSPSC', leadTimeDays: 4 }),
+        ],
+      }),
+    );
   });
 
   test('it should describe the lines in English when the cart has no locale', async () => {

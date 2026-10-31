@@ -1,5 +1,4 @@
 import type {
-  Attribute,
   Cart,
   CustomLineItem,
   LineItem,
@@ -7,7 +6,7 @@ import type {
   ShippingInfo,
   TaxPortion,
 } from '@commercetools/platform-sdk';
-import type { ProductAttributeNames } from '@core/config/config.js';
+import type { CartFieldValues, LineFieldValues } from '@core/services/readers/cart-fields.reader.js';
 import type {
   CartTransfer,
   CartTransferLine,
@@ -17,9 +16,9 @@ import type {
 
 export type CartTransferOptions = {
   /**
-   * The product attributes the descriptive fields of a line item are read from.
+   * What the field mapping found for each line, by line id.
    */
-  productAttributes: ProductAttributeNames;
+  fieldValues: CartFieldValues;
 };
 
 /**
@@ -30,17 +29,10 @@ type SourceLine = {
   quantity: number;
   totalCents: number;
   name: LocalizedString;
-  attributes: Attribute[];
-  customFields: Record<string, unknown>;
+  fieldValues: LineFieldValues;
   imageUrl?: string;
   request?: CartTransferLineRequest;
 };
-
-/**
- * The custom field of a line item or custom line item that holds its lead time in days. The lead time depends on the
- * line's address and stock, so it belongs to the line, not to the product.
- */
-const LEAD_TIME_DAYS_FIELD = 'leadTimeDays';
 
 /**
  * The unit of measure of a line nothing else describes.
@@ -48,9 +40,9 @@ const LEAD_TIME_DAYS_FIELD = 'leadTimeDays';
 const DEFAULT_UNIT_OF_MEASURE = 'EA';
 
 /**
- * The classification domain of a line that has a classification but no domain.
+ * The classification scheme of a line that has a classification but no scheme.
  */
-const DEFAULT_CLASSIFICATION_DOMAIN = 'UNSPSC';
+const DEFAULT_CLASSIFICATION_SCHEME = 'UNSPSC';
 
 /**
  * The language of a line whose name has no value in any locale, in a cart without a locale.
@@ -67,7 +59,7 @@ const DEFAULT_LOCALE = 'en';
  *
  * @param cart the cart, as commercetools returns it.
  * @param request what the merchant says about the cart, by line id.
- * @param options the product attributes to read.
+ * @param options what the field mapping found in the cart.
  */
 export const convertCartTransfer = (
   cart: Cart,
@@ -83,9 +75,15 @@ export const convertCartTransfer = (
   const totalCents = cart.taxedPrice?.totalGross.centAmount ?? cart.totalPrice.centAmount;
 
   const sources = [
-    ...cart.lineItems.map((lineItem) => convertLineItemSource(lineItem, request.lineItems)),
+    ...cart.lineItems.map((lineItem) =>
+      convertLineItemSource(lineItem, request.lineItems, options.fieldValues.lineItems[lineItem.id]),
+    ),
     ...cart.customLineItems.map((customLineItem) =>
-      convertCustomLineItemSource(customLineItem, request.customLineItems),
+      convertCustomLineItemSource(
+        customLineItem,
+        request.customLineItems,
+        options.fieldValues.customLineItems[customLineItem.id],
+      ),
     ),
   ];
 
@@ -99,7 +97,6 @@ export const convertCartTransfer = (
       externalLineId: `${cart.id.replaceAll('-', '')}-${index + 1}`,
       unitPrice: toAmount(Math.max(0, Math.round((lineNetCents[index] ?? 0) / source.quantity))),
       cartLocale: cart.locale,
-      options,
     }),
   );
 
@@ -146,15 +143,19 @@ export const apportion = (total: number, weights: number[]): number[] => {
 };
 
 /**
- * The source of a transfer line from a line item, with the request's line of the same id.
+ * The source of a transfer line from a line item, with the request's line of the same id and what the field mapping
+ * found in it.
  */
-const convertLineItemSource = (lineItem: LineItem, requests: CartTransferLineRequest[] = []): SourceLine => ({
+const convertLineItemSource = (
+  lineItem: LineItem,
+  requests: CartTransferLineRequest[] = [],
+  fieldValues: LineFieldValues = {},
+): SourceLine => ({
   sku: lineItem.variant.sku ?? lineItem.productKey ?? lineItem.productId,
   quantity: lineItem.quantity,
   totalCents: lineItem.totalPrice.centAmount,
   name: lineItem.name,
-  attributes: lineItem.variant.attributes ?? [],
-  customFields: lineItem.custom?.fields ?? {},
+  fieldValues,
   imageUrl: lineItem.variant.images?.[0]?.url,
   request: requests.find((request) => request.id === lineItem.id),
 });
@@ -165,35 +166,33 @@ const convertLineItemSource = (lineItem: LineItem, requests: CartTransferLineReq
 const convertCustomLineItemSource = (
   customLineItem: CustomLineItem,
   requests: CartTransferLineRequest[] = [],
+  fieldValues: LineFieldValues = {},
 ): SourceLine => ({
   sku: customLineItem.slug,
   quantity: customLineItem.quantity,
   totalCents: customLineItem.totalPrice.centAmount,
   name: customLineItem.name,
-  attributes: [],
-  customFields: customLineItem.custom?.fields ?? {},
+  fieldValues,
   request: requests.find((request) => request.id === customLineItem.id),
 });
 
 /**
- * One transfer line: the request's value for each descriptive field, else the product attribute (the line item's
- * custom field for the lead time), else the default.
- * The line is described in the locale its name resolves to, which is also its language.
+ * One transfer line: the request's value for each descriptive field, else what the field mapping found, else the
+ * default. The line is described in the locale its name resolves to, which is also its language.
  */
 const convertCartTransferLine = (
   source: SourceLine,
-  line: { externalLineId: string; unitPrice: number; cartLocale: string | undefined; options: CartTransferOptions },
+  line: { externalLineId: string; unitPrice: number; cartLocale: string | undefined },
 ): CartTransferLine => {
-  const { productAttributes } = line.options;
-  const request = source.request;
+  const { request, fieldValues } = source;
   const locale = resolveLineLocale(source.name, line.cartLocale);
-  const readText = (attributeName: string) => readTextAttribute(source.attributes, attributeName, locale);
+  const readText = (value: unknown) => normalizeText(value, locale);
 
-  const classification = request?.classification ?? readText(productAttributes.classification);
-  const classificationDomain =
-    request?.classificationDomain ??
-    readText(productAttributes.classificationDomain) ??
-    (classification === undefined ? undefined : DEFAULT_CLASSIFICATION_DOMAIN);
+  const classification = request?.classification ?? readText(fieldValues.classification);
+  const classificationScheme =
+    request?.classificationScheme ??
+    readText(fieldValues.classificationScheme) ??
+    (classification === undefined ? undefined : DEFAULT_CLASSIFICATION_SCHEME);
 
   return withoutUndefined({
     externalLineId: line.externalLineId,
@@ -202,12 +201,12 @@ const convertCartTransferLine = (
     unitPrice: line.unitPrice,
     description: request?.description ?? readLocalized(source.name, locale) ?? source.sku,
     language: locale,
-    unitOfMeasure: request?.unitOfMeasure ?? readText(productAttributes.unitOfMeasure) ?? DEFAULT_UNIT_OF_MEASURE,
+    unitOfMeasure: request?.unitOfMeasure ?? readText(fieldValues.unitOfMeasure) ?? DEFAULT_UNIT_OF_MEASURE,
     classification,
-    classificationDomain,
-    manufacturer: request?.manufacturer ?? readText(productAttributes.manufacturer),
-    manufacturerPartNumber: request?.manufacturerPartNumber ?? readText(productAttributes.manufacturerPartNumber),
-    leadTimeDays: request?.leadTimeDays ?? readNumber(source.customFields[LEAD_TIME_DAYS_FIELD]),
+    classificationScheme,
+    manufacturerName: request?.manufacturerName ?? readText(fieldValues.manufacturerName),
+    manufacturerPartNumber: request?.manufacturerPartNumber ?? readText(fieldValues.manufacturerPartNumber),
+    leadTimeDays: request?.leadTimeDays ?? normalizeLeadTimeDays(fieldValues.leadTimeDays, locale),
     imageUrl: source.imageUrl,
   });
 };
@@ -294,17 +293,53 @@ const describeTax = (taxPortions: TaxPortion[]): string | undefined => {
 };
 
 /**
- * A product attribute as text: the key of an enum, the locale's value of a localized text, or the value itself.
+ * A value the field mapping found as text: text that is not empty, a number or a boolean as text, the key of an enum,
+ * the locale's value of a localized text, or the first of a list that is any of these.
  */
-const readTextAttribute = (attributes: Attribute[], name: string, locale: string): string | undefined => {
-  const value = attributes.find((attribute) => attribute.name === name)?.value;
+const normalizeText = (value: unknown, locale: string): string | undefined => {
+  const normalized = normalizeValue(value, locale);
+
+  return normalized === undefined ? undefined : String(normalized);
+};
+
+/**
+ * A value the field mapping found as a lead time in days: a finite number that is not negative, or text that is one.
+ */
+const normalizeLeadTimeDays = (value: unknown, locale: string): number | undefined => {
+  const normalized = normalizeValue(value, locale);
+
+  const days = typeof normalized === 'string' && normalized.trim() !== '' ? Number(normalized) : normalized;
+
+  return typeof days === 'number' && Number.isFinite(days) && days >= 0 ? days : undefined;
+};
+
+/**
+ * A value the field mapping found as a single value: text that is not empty, a finite number or a boolean as it is, the
+ * key of an enum, the locale's value of a localized text, or the first element of a list that is any of these.
+ */
+const normalizeValue = (value: unknown, locale: string): string | number | boolean | undefined => {
+  if (Array.isArray(value)) {
+    for (const element of value) {
+      const normalized = normalizeValue(element, locale);
+
+      if (normalized !== undefined) {
+        return normalized;
+      }
+    }
+
+    return undefined;
+  }
 
   if (typeof value === 'string') {
     return value === '' ? undefined : value;
   }
 
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+
+  if (typeof value === 'boolean') {
+    return value;
   }
 
   if (typeof value !== 'object' || value === null) {
@@ -312,25 +347,10 @@ const readTextAttribute = (attributes: Attribute[], name: string, locale: string
   }
 
   if ('key' in value && typeof value.key === 'string') {
-    return value.key;
+    return value.key === '' ? undefined : value.key;
   }
 
   return readLocalized(value, locale);
-};
-
-/**
- * A custom field value as a number: a number, or text that is one.
- */
-const readNumber = (value: unknown): number | undefined => {
-  if (typeof value === 'number') {
-    return value;
-  }
-
-  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
-    return Number(value);
-  }
-
-  return undefined;
 };
 
 /**

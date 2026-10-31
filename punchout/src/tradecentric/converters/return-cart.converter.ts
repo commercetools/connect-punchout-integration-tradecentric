@@ -28,7 +28,7 @@ export const convertReturnCart = (transfer: CartTransfer): ReturnCartRequest => 
  */
 const convertReturnCartItem = (line: CartTransferLine, currency: string): ReturnCartItem => {
   const data = withoutUndefined({
-    manufacturer: line.manufacturer,
+    manufacturer: line.manufacturerName,
     manufacturer_id: line.manufacturerPartNumber,
     lead_time: line.leadTimeDays,
     image_url: line.imageUrl,
@@ -43,7 +43,7 @@ const convertReturnCartItem = (line: CartTransferLine, currency: string): Return
     currency,
     uom: line.unitOfMeasure,
     classification: line.classification,
-    classdomain: line.classificationDomain,
+    classdomain: line.classificationScheme,
     language: line.language,
     data: Object.keys(data).length > 0 ? data : undefined,
   });

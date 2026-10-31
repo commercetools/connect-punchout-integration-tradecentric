@@ -13,6 +13,7 @@ import {
 } from '@core/libs/errors/app.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { convertCartTransfer } from '@core/services/converters/cart-transfer.converter.js';
+import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
 import type {
   CartTransfer,
   CartTransferLineRequest,
@@ -160,7 +161,7 @@ export class PunchoutService {
     }
 
     const cart = await this.readBuyerCart(request, punchoutSession.customerId);
-    const transfer = this.buildCartTransfer(cart, request);
+    const transfer = await this.buildCartTransfer(cart, request);
 
     const answer = await punchoutGatewayService.sendCartTransfer(punchoutSession, transfer);
 
@@ -202,14 +203,16 @@ export class PunchoutService {
   }
 
   /**
-   * The cart transfer, with each line described in the locale its name resolves to.
+   * The cart transfer, with each line described by the request, else by what the field mapping finds in the cart, in
+   * the locale its name resolves to.
    *
    * @throws ErrorInvalidOperation naming every line that has no classification, which the gateway requires.
    */
-  private buildCartTransfer(cart: Cart, request: CartTransferRequest): CartTransfer {
-    const transfer = convertCartTransfer(cart, request, {
-      productAttributes: this.dependencies.config.productAttributes,
-    });
+  private async buildCartTransfer(cart: Cart, request: CartTransferRequest): Promise<CartTransfer> {
+    const { config, logger } = this.dependencies;
+
+    const fieldValues = await readCartFields(cart, config.cartFieldMapping, logger);
+    const transfer = convertCartTransfer(cart, request, { fieldValues });
 
     const lineNames = [
       ...cart.lineItems.map((lineItem) => `line item ${lineItem.id}`),

@@ -37,6 +37,7 @@
     "@fastify/type-provider-typebox": "6.3.0",
     "fastify": "5.12.7",
     "fastify-plugin": "6.0.1",
+    "jsonata": "2.2.2",
     "logform": "2.7.0",
     "typebox": "1.4.3",
     "winston": "3.19.0"

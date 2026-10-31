@@ -167,6 +167,7 @@ describe('punchout session routes', () => {
     ['a line without its id', { ...validCart, lineItems: [{ classification: '24101600' }] }],
     ['a lead time that is not a whole number', { ...validCart, lineItems: [{ id: 'li-1', leadTimeDays: 1.5 }] }],
     ['an amount for a line', { ...validCart, lineItems: [{ id: 'li-1', unitPrice: 1 }] }],
+    ['a field under its former name', { ...validCart, lineItems: [{ id: 'li-1', classificationDomain: 'UNSPSC' }] }],
     ['more lines than the limit', { ...validCart, lineItems: Array(1001).fill({ id: 'li-1' }) }],
     ['a field longer than its limit', { ...validCart, lineItems: [{ id: 'li-1', classification: 'x'.repeat(256) }] }],
   ])('it should refuse a cart transfer with %s', async (_case, payload) => {

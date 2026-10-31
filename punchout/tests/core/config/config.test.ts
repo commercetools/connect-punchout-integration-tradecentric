@@ -1,4 +1,6 @@
 import { loadCoreConfig } from '@core/config/config.js';
+import { ErrorConfiguration } from '@core/libs/errors/app.error.js';
+import { aLineItem } from '@tests/helpers/cart.fixtures.js';
 import { testConfig, testEnvironment } from '@tests/helpers/config.helper.js';
 
 describe('loadCoreConfig', () => {
@@ -107,45 +109,58 @@ describe('loadCoreConfig', () => {
     expect(config.merchantOrderUrl).toBeUndefined();
   });
 
-  test('it should default the product attributes the cart transfer reads', () => {
+  test('it should compile a path for every cart field when CART_FIELD_MAPPING is not set', () => {
     // Act
     const config = testConfig();
 
     // Assert
-    expect(config.productAttributes).toEqual({
-      unitOfMeasure: 'unit-of-measure',
-      classification: 'classification',
-      classificationDomain: 'classification-domain',
-      manufacturer: 'manufacturer',
-      manufacturerPartNumber: 'manufacturer-part-number',
-    });
+    expect(Object.keys(config.cartFieldMapping).sort()).toEqual([
+      'classification',
+      'classificationScheme',
+      'leadTimeDays',
+      'manufacturerName',
+      'manufacturerPartNumber',
+      'unitOfMeasure',
+    ]);
   });
 
-  test('it should take the product attributes PRODUCT_ATTRIBUTES names over the defaults', () => {
+  test('it should take the paths CART_FIELD_MAPPING gives over the defaults', async () => {
+    // Arrange
+    const lineItem = aLineItem({
+      variant: {
+        id: 1,
+        sku: 'SKU-1',
+        attributes: [
+          { name: 'eclass', value: '27-02-01-01' },
+          { name: 'classification', value: '24101600' },
+          { name: 'unit-of-measure', value: 'BX' },
+        ],
+      },
+    });
+
     // Act
-    const config = testConfig({ PRODUCT_ATTRIBUTES: '{"classification":"eclass","unitOfMeasure":"sales-unit"}' });
+    const config = testConfig({ CART_FIELD_MAPPING: `{"classification":"variant.attributes[name='eclass'].value"}` });
 
     // Assert
-    expect(config.productAttributes).toMatchObject({
-      classification: 'eclass',
-      unitOfMeasure: 'sales-unit',
-      manufacturer: 'manufacturer',
-    });
+    await expect(config.cartFieldMapping.classification.evaluate(lineItem)).resolves.toBe('27-02-01-01');
+    await expect(config.cartFieldMapping.unitOfMeasure.evaluate(lineItem)).resolves.toBe('BX');
   });
 
   test.each([
     ['JSON that does not parse', '{classification:eclass}'],
-    ['an unknown field', '{"color":"colour"}'],
-    ['an empty attribute name', '{"classification":""}'],
-    ['a value that is not a name', '{"classification":3}'],
-    ['the lead time, which is not a product attribute', '{"leadTimeDays":"lead-time-days"}'],
+    ['an unknown field', '{"color":"variant.attributes[name=\'color\'].value"}'],
+    ['an empty path', '{"classification":""}'],
+    ['a value that is not a path', '{"classification":3}'],
+    ['a path that does not compile', '{"classification":"variant.attributes[name="}'],
     ['a list', '["classification"]'],
-  ])('it should refuse PRODUCT_ATTRIBUTES with %s', (_case, value) => {
+  ])('it should refuse CART_FIELD_MAPPING with %s, without echoing it', (_case, value) => {
     // Act
-    const act = () => testConfig({ PRODUCT_ATTRIBUTES: value });
+    const act = () => testConfig({ CART_FIELD_MAPPING: value });
 
     // Assert
-    expect(act).toThrow(/PRODUCT_ATTRIBUTES/);
+    expect(act).toThrow(ErrorConfiguration);
+    expect(act).toThrow(/CART_FIELD_MAPPING/);
+    expect(act).not.toThrow(/variant|eclass|color/);
   });
 
   test('it should name the configuration after what it is, not after its environment variable', () => {

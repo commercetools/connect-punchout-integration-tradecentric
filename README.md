@@ -175,8 +175,8 @@ The merchant sends the id of the buyer's cart, and the connector reads the cart 
       "description": "Low Arc Kitchen Faucet, chrome finish",
       "unitOfMeasure": "EA",
       "classification": "56101720",
-      "classificationDomain": "UNSPSC",
-      "manufacturer": "Kissler & Co. Inc.",
+      "classificationScheme": "UNSPSC",
+      "manufacturerName": "Kissler & Co. Inc.",
       "manufacturerPartNumber": "77-1206",
       "leadTimeDays": 3
     }
@@ -187,7 +187,7 @@ The merchant sends the id of the buyer's cart, and the connector reads the cart 
 
 Only `cartId` is required, and each line names a line item or custom line item of the cart by its `id`. The cart must belong to the session's customer and still be active.
 
-The connector sends the line items first and the custom line items after them, numbered from 1. Unit prices are net and after every discount. The connector takes the cart's net total, subtracts net shipping and spreads the rest over the lines by their totals, so the lines, shipping and tax add up to the cart's gross total whether the prices include tax or a discount applies to the whole cart. The descriptive fields of a line item come from its product's attributes, which `PRODUCT_ATTRIBUTES` names. Each line is described in one locale, chosen without any extra call to commercetools: the cart's locale when the line's name has a value in it, otherwise the first English locale of the name (`en` or any `en-*`) that has a value, otherwise the first locale of the name that has one. That locale is the line's language, the name in it is its description, and a localized text attribute gives its value in it. An enum attribute gives its key.
+The connector sends the line items first and the custom line items after them, numbered from 1. Unit prices are net and after every discount. The connector takes the cart's net total, subtracts net shipping and spreads the rest over the lines by their totals, so the lines, shipping and tax add up to the cart's gross total whether the prices include tax or a discount applies to the whole cart. Each line is described in one locale, chosen without any extra call to commercetools: the cart's locale when the line's name has a value in it, otherwise the first English locale of the name (`en` or any `en-*`) that has a value, otherwise the first locale of the name that has one. That locale is the line's language and the name in it is its description.
 
 | TradeCentric field | Read from the cart | Overridden by |
 |---|---|---|
@@ -204,15 +204,13 @@ The connector sends the line items first and the custom line items after them, n
 | `items[].unitprice` | The net unit price after every discount | |
 | `items[].description` | The line's name in the line's locale | `description` |
 | `items[].language` | The line's locale: the cart's locale when the name has a value in it, else the name's first English locale with a value, else its first locale with a value | |
-| `items[].uom` | The `unitOfMeasure` attribute, else `EA` | `unitOfMeasure` |
-| `items[].classification` | The `classification` attribute | `classification` |
-| `items[].classdomain` | The `classificationDomain` attribute, else `UNSPSC` when the line has a classification | `classificationDomain` |
-| `items[].data.manufacturer` | The `manufacturer` attribute | `manufacturer` |
-| `items[].data.manufacturer_id` | The `manufacturerPartNumber` attribute | `manufacturerPartNumber` |
-| `items[].data.lead_time` | The line's `leadTimeDays` custom field, in days. The lead time depends on the address and the stock, so it lives on the line item, not on the product | `leadTimeDays` |
+| `items[].uom` | The `unitOfMeasure` [descriptive field](#descriptive-fields) | `unitOfMeasure` |
+| `items[].classification` | The `classification` [descriptive field](#descriptive-fields) | `classification` |
+| `items[].classdomain` | The `classificationScheme` [descriptive field](#descriptive-fields) | `classificationScheme` |
+| `items[].data.manufacturer` | The `manufacturerName` [descriptive field](#descriptive-fields) | `manufacturerName` |
+| `items[].data.manufacturer_id` | The `manufacturerPartNumber` [descriptive field](#descriptive-fields) | `manufacturerPartNumber` |
+| `items[].data.lead_time` | The `leadTimeDays` [descriptive field](#descriptive-fields) | `leadTimeDays` |
 | `items[].data.image_url` | The variant's first image | |
-
-Custom line items have no product, so their descriptive fields come only from the request, apart from the lead time in their `leadTimeDays` custom field, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line whose product has none.
 
 A session transfers one cart. Once TradeCentric accepts it, the connector keeps the cart as the session's cart and records the transfer in the session's metadata. Sending the same cart again answers the same `redirectUrl` without sending it twice, so a merchant can safely retry a request that timed out.
 
@@ -223,6 +221,23 @@ The merchant API answers these errors:
 | `InvalidInput` | 400 | The body is not valid, or a line id is not a line of the cart |
 | `InvalidOperation` | 400 | The session already transferred another cart, the cart is no longer active, or a line has no classification. The message names those lines |
 | `ResourceNotFound` | 404 | The session does not exist or has expired, or the cart does not exist or is not the session customer's. The two cases look the same, so a cart id reveals nothing |
+
+### Descriptive fields
+
+The connector reads the descriptive fields of each line from the cart with a [JSONata](https://jsonata.org) path. The path is evaluated against the line item or custom line item as commercetools returns it, with the whole cart available as `$cart`. `CART_FIELD_MAPPING` replaces the path of any field and the others keep their defaults, so `{"classification":"variant.attributes[name='eclass'].value"}` reads the classification from an `eclass` attribute. A value the request gives always wins over what the path finds, and the fallback applies only when neither has one.
+
+| Field | Default path | Fallback | Request override |
+|---|---|---|---|
+| `unitOfMeasure` | `variant.attributes[name='unit-of-measure'].value` | `EA` | `unitOfMeasure` |
+| `classification` | `variant.attributes[name='classification'].value` | | `classification` |
+| `classificationScheme` | `variant.attributes[name='classification-scheme'].value` | `UNSPSC`, when the line has a classification | `classificationScheme` |
+| `manufacturerName` | `variant.attributes[name='manufacturer'].value` | | `manufacturerName` |
+| `manufacturerPartNumber` | `variant.attributes[name='manufacturer-part-number'].value` | | `manufacturerPartNumber` |
+| `leadTimeDays` | `custom.fields.leadTimeDays` | | `leadTimeDays` |
+
+Whatever a path finds is turned into a plain value. An enum gives its key, a localized text gives its value in the line's locale, a number or a boolean becomes text, a list gives its first usable element and empty text counts as nothing. The lead time must be a number of days that is not negative, and anything else counts as nothing. It lives on the line rather than on the product because it depends on the address and the stock. A path that fails or runs too long also counts as nothing, and the connector logs a warning that names the field and the line.
+
+Custom line items have no variant, so the attribute paths find nothing in them. Their descriptive fields come from the request or from paths that read the line itself or `$cart`, and their unit of measure defaults to `EA` too. TradeCentric requires a classification on every line, so the merchant sends one for any line the paths find none for.
 
 ## Security
 
@@ -245,13 +260,13 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
 | `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
 | `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
-| `PRODUCT_ATTRIBUTES` | | Optional JSON object that names the product attributes the cart transfer reads. Its keys are `unitOfMeasure`, `classification`, `classificationDomain`, `manufacturer` and `manufacturerPartNumber`, and the attributes default to `unit-of-measure`, `classification`, `classification-domain`, `manufacturer` and `manufacturer-part-number`. For example `{"classification":"eclass","unitOfMeasure":"sales-unit"}` reads those two from other attributes and keeps the defaults for the rest |
+| `CART_FIELD_MAPPING` | | Optional JSON object that gives the JSONata path of any [descriptive field](#descriptive-fields) of the cart transfer, such as `{"classification":"variant.attributes[name='eclass'].value"}`. Fields it leaves out keep their default paths |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
 
-Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `PRODUCT_ATTRIBUTES` must be a JSON object with only the keys above. The connector refuses to start otherwise and names the variables at fault, never their values.
+Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `CART_FIELD_MAPPING` must be a JSON object whose keys are descriptive fields and whose values are paths that compile. The connector refuses to start otherwise and names the variables at fault, never their values.
 
 ## Running locally
 

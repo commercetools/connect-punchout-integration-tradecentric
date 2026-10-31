@@ -76,8 +76,8 @@ export type CartTransferLineRequest = {
   description?: string;
   unitOfMeasure?: string;
   classification?: string;
-  classificationDomain?: string;
-  manufacturer?: string;
+  classificationScheme?: string;
+  manufacturerName?: string;
   manufacturerPartNumber?: string;
   leadTimeDays?: number;
 };
@@ -116,8 +116,8 @@ export type CartTransferLine = {
   language: string;
   unitOfMeasure: string;
   classification?: string;
-  classificationDomain?: string;
-  manufacturer?: string;
+  classificationScheme?: string;
+  manufacturerName?: string;
   manufacturerPartNumber?: string;
   leadTimeDays?: number;
   imageUrl?: string;

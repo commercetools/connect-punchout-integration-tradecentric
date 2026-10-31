@@ -1,6 +1,6 @@
 import type { Cart } from '@commercetools/platform-sdk';
-import { DEFAULT_PRODUCT_ATTRIBUTES } from '@core/config/config.js';
 import { apportion, convertCartTransfer } from '@core/services/converters/cart-transfer.converter.js';
+import type { CartFieldValues, LineFieldValues } from '@core/services/readers/cart-fields.reader.js';
 import type { CartTransfer } from '@core/services/types/punchout.type.js';
 import {
   aCart,
@@ -12,7 +12,14 @@ import {
   usd,
 } from '@tests/helpers/cart.fixtures.js';
 
-const options = { productAttributes: DEFAULT_PRODUCT_ATTRIBUTES };
+const options = { fieldValues: { lineItems: {}, customLineItems: {} } };
+
+/**
+ * The options of a conversion where the line item `li-1` has the given mapped values.
+ */
+const withLineItemValues = (values: LineFieldValues): { fieldValues: CartFieldValues } => ({
+  fieldValues: { lineItems: { 'li-1': values }, customLineItems: {} },
+});
 
 const classified = { classification: '24101600' };
 
@@ -95,115 +102,136 @@ describe('convertCartTransfer lines', () => {
     ]);
   });
 
-  test("it should read the descriptive fields from the product's attributes", () => {
+  test('it should describe a line with the values the field mapping found, normalized', () => {
     // Arrange
-    const cart = aCart({
-      lineItems: [
-        aLineItem({
-          variant: {
-            id: 1,
-            sku: 'SKU-1',
-            attributes: [
-              { name: 'unit-of-measure', value: { key: 'BX', label: 'Box' } },
-              { name: 'classification', value: '24101600' },
-              { name: 'classification-domain', value: { key: 'ECLASS', label: { 'en-US': 'eCl@ss' } } },
-              { name: 'manufacturer', value: { 'de-DE': 'Kran GmbH', 'en-US': 'Crane Inc.' } },
-              { name: 'manufacturer-part-number', value: 'MPN-77' },
-            ],
-          },
-        }),
-      ],
-    });
+    const cart = aCart({ locale: 'en-US' });
+    const values = {
+      unitOfMeasure: { key: 'BX', label: 'Box' },
+      classification: 24101600,
+      classificationScheme: { key: 'ECLASS', label: { 'en-US': 'eCl@ss' } },
+      manufacturerName: { 'de-DE': 'Kran GmbH', 'en-US': 'Crane Inc.' },
+      manufacturerPartNumber: ['', 'MPN-77'],
+      leadTimeDays: 4,
+    };
 
     // Act
-    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, withLineItemValues(values));
 
     // Assert
     expect(transfer.lines[0]).toMatchObject({
       unitOfMeasure: 'BX',
       classification: '24101600',
-      classificationDomain: 'ECLASS',
-      manufacturer: 'Crane Inc.',
+      classificationScheme: 'ECLASS',
+      manufacturerName: 'Crane Inc.',
       manufacturerPartNumber: 'MPN-77',
+      leadTimeDays: 4,
     });
   });
 
-  test("it should read the lead time from the line item's leadTimeDays custom field", () => {
+  test('it should read a localized value in the locale the line is described in', () => {
     // Arrange
     const cart = aCart({
-      lineItems: [
-        aLineItem({
-          custom: { type: { typeId: 'type', id: 'line-item-type' }, fields: { leadTimeDays: 4 } },
-        }),
-      ],
+      locale: 'de-DE',
+      lineItems: [aLineItem({ name: { 'en-US': 'Crane hook', 'de-DE': 'Kranhaken' } })],
     });
 
     // Act
-    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+    const transfer = convertCartTransfer(
+      cart,
+      { cartId: cart.id },
+      withLineItemValues({ manufacturerName: { 'en-US': 'Crane Inc.', 'de-DE': 'Kran GmbH' } }),
+    );
 
     // Assert
-    expect(transfer.lines[0]?.leadTimeDays).toBe(4);
+    expect(transfer.lines[0]?.manufacturerName).toBe('Kran GmbH');
   });
 
-  test('it should not read the lead time from a product attribute', () => {
+  test('it should turn a number or a boolean into text for a text field', () => {
     // Arrange
-    const cart = aCart({
-      lineItems: [aLineItem({ variant: { id: 1, sku: 'SKU-1', attributes: [{ name: 'lead-time-days', value: 3 }] } })],
-    });
+    const cart = aCart();
 
     // Act
-    const transfer = convertCartTransfer(cart, { cartId: cart.id }, options);
+    const transfer = convertCartTransfer(
+      cart,
+      { cartId: cart.id },
+      withLineItemValues({ manufacturerPartNumber: 7712, manufacturerName: true }),
+    );
 
     // Assert
-    expect(transfer.lines[0]?.leadTimeDays).toBeUndefined();
+    expect(transfer.lines[0]).toMatchObject({ manufacturerPartNumber: '7712', manufacturerName: 'true' });
   });
 
-  test('it should read the attributes the configuration names', () => {
+  test('it should fall back when a mapped value is empty', () => {
     // Arrange
-    const cart = aCart({
-      lineItems: [
-        aLineItem({
-          variant: {
-            id: 1,
-            sku: 'SKU-1',
-            attributes: [
-              { name: 'eclass', value: '27-02-01-01' },
-              { name: 'sales-unit', value: 'PK' },
-            ],
-          },
-        }),
-      ],
-    });
-    const productAttributes = { ...DEFAULT_PRODUCT_ATTRIBUTES, classification: 'eclass', unitOfMeasure: 'sales-unit' };
+    const cart = aCart();
 
     // Act
-    const transfer = convertCartTransfer(cart, { cartId: cart.id }, { ...options, productAttributes });
+    const transfer = convertCartTransfer(
+      cart,
+      { cartId: cart.id },
+      withLineItemValues({ unitOfMeasure: '', manufacturerName: [], classification: {} }),
+    );
+
+    // Assert
+    expect(transfer.lines[0]?.unitOfMeasure).toBe('EA');
+    expect(transfer.lines[0]).not.toHaveProperty('manufacturerName');
+    expect(transfer.lines[0]).not.toHaveProperty('classification');
+  });
+
+  test.each([
+    ['a negative number', -1],
+    ['an infinite number', Number.POSITIVE_INFINITY],
+    ['a boolean', true],
+    ['text that is not a number', 'soon'],
+    ['an object', { days: 3 }],
+  ])('it should leave the lead time out when the mapping found %s', (_case, leadTimeDays) => {
+    // Arrange
+    const cart = aCart();
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, withLineItemValues({ leadTimeDays }));
+
+    // Assert
+    expect(transfer.lines[0]).not.toHaveProperty('leadTimeDays');
+  });
+
+  test('it should take the first lead time of a list', () => {
+    // Arrange
+    const cart = aCart();
+
+    // Act
+    const transfer = convertCartTransfer(cart, { cartId: cart.id }, withLineItemValues({ leadTimeDays: [3, 7] }));
+
+    // Assert
+    expect(transfer.lines[0]?.leadTimeDays).toBe(3);
+  });
+
+  test('it should describe a custom line item with its own mapped values', () => {
+    // Arrange
+    const cart = aCart({ lineItems: [], customLineItems: [aCustomLineItem()] });
+
+    // Act
+    const transfer = convertCartTransfer(
+      cart,
+      { cartId: cart.id },
+      { fieldValues: { lineItems: {}, customLineItems: { 'cli-1': { classification: '80141600', leadTimeDays: 2 } } } },
+    );
 
     // Assert
     expect(transfer.lines[0]).toMatchObject({
-      unitOfMeasure: 'PK',
-      classification: '27-02-01-01',
-      classificationDomain: 'UNSPSC',
+      classification: '80141600',
+      classificationScheme: 'UNSPSC',
+      leadTimeDays: 2,
     });
   });
 
   test('it should prefer what the request says over the cart', () => {
     // Arrange
-    const cart = aCart({
-      lineItems: [
-        aLineItem({
-          variant: {
-            id: 1,
-            sku: 'SKU-1',
-            attributes: [
-              { name: 'classification', value: '24101600' },
-              { name: 'unit-of-measure', value: 'BX' },
-            ],
-          },
-        }),
-      ],
-      customLineItems: [aCustomLineItem()],
-    });
+    const cart = aCart({ customLineItems: [aCustomLineItem()] });
+    const fieldValues = {
+      lineItems: { 'li-1': { classification: '24101600', unitOfMeasure: 'BX', leadTimeDays: 9 } },
+      customLineItems: { 'cli-1': { unitOfMeasure: 'BX' } },
+    };
 
     // Act
     const transfer = convertCartTransfer(
@@ -216,15 +244,15 @@ describe('convertCartTransfer lines', () => {
             description: 'Crane hook, 2 t',
             unitOfMeasure: 'EA',
             classification: '27-02',
-            classificationDomain: 'ECLASS',
-            manufacturer: 'Crane Inc.',
+            classificationScheme: 'ECLASS',
+            manufacturerName: 'Crane Inc.',
             manufacturerPartNumber: 'MPN-1',
             leadTimeDays: 5,
           },
         ],
         customLineItems: [{ id: 'cli-1', classification: '80141600', unitOfMeasure: 'LOT' }],
       },
-      options,
+      { fieldValues },
     );
 
     // Assert
@@ -232,19 +260,19 @@ describe('convertCartTransfer lines', () => {
       description: 'Crane hook, 2 t',
       unitOfMeasure: 'EA',
       classification: '27-02',
-      classificationDomain: 'ECLASS',
-      manufacturer: 'Crane Inc.',
+      classificationScheme: 'ECLASS',
+      manufacturerName: 'Crane Inc.',
       manufacturerPartNumber: 'MPN-1',
       leadTimeDays: 5,
     });
     expect(transfer.lines[1]).toMatchObject({
       unitOfMeasure: 'LOT',
       classification: '80141600',
-      classificationDomain: 'UNSPSC',
+      classificationScheme: 'UNSPSC',
     });
   });
 
-  test('it should leave the classification domain out when the line has no classification', () => {
+  test('it should leave the classification scheme out when the line has no classification', () => {
     // Arrange
     const cart = aCart();
 
@@ -253,7 +281,7 @@ describe('convertCartTransfer lines', () => {
 
     // Assert
     expect(transfer.lines[0]?.classification).toBeUndefined();
-    expect(transfer.lines[0]?.classificationDomain).toBeUndefined();
+    expect(transfer.lines[0]?.classificationScheme).toBeUndefined();
   });
 
   test("it should describe a line in the cart's locale when its name has a value in it", () => {

@@ -24,3 +24,9 @@ export const Url = () => Type.String({ minLength: 1, maxLength: 2048 });
  * A value that may also come as `null`, as some callers send for fields they leave empty.
  */
 export const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
+
+/**
+ * An object that may also come as an empty array, as some callers send for an object with no fields.
+ */
+export const EmptyAsArray = <T extends TSchema>(schema: T) =>
+  Type.Union([schema, Type.Array(Type.Never(), { maxItems: 0 })]);

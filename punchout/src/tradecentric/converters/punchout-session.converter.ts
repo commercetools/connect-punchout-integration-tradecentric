@@ -27,7 +27,7 @@ export const convertPunchoutSessionDraft = (request: SetupRequestDto): PunchoutS
  */
 const convertBuyer = (request: SetupRequestDto): Buyer => {
   const contact = request.params.body.contact;
-  const custom = request.params.custom;
+  const custom = Array.isArray(request.params.custom) ? undefined : request.params.custom;
 
   return {
     email: contact?.email ?? undefined,

@@ -9,7 +9,9 @@ import Type, { type Static } from 'typebox';
 export const SetupRequestDto = Type.Object({
   pos: Type.Optional(Nullable(Text())),
   operation: Type.Optional(
-    Nullable(Type.Union([Type.Literal('create'), Type.Literal('edit'), Type.Literal('inspect')])),
+    Type.Union([Type.Literal('create'), Type.Literal('edit'), Type.Literal('inspect'), Type.Null()], {
+      default: 'create',
+    }),
   ),
   return_url: Url(),
   redirect_url: Type.Optional(Nullable(Url())),

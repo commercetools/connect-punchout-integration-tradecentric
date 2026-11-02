@@ -6,6 +6,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { PurchaseOrderDto, type PurchaseOrderResponseDto } from '@tradecentric/dtos/purchase-order.dto.js';
 import { SetupRequestDto, type SetupResponseDto } from '@tradecentric/dtos/setup-request.dto.js';
 import type { TradeCentricService } from '@tradecentric/tradecentric.service.js';
+import type { FastifyRequest } from 'fastify';
 
 export type TradeCentricRouteOptions = {
   apiKeyAuthHook: ApiKeyAuthenticationHook;
@@ -26,10 +27,28 @@ const convertSetupError = (error: AppError): SetupResponseDto => {
 };
 
 /**
+ * Reads a JSON body that TradeCentric sends with the `application/x-www-form-urlencoded` content type. A body that is
+ * not JSON is a client error.
+ */
+const parseJsonForm = (
+  _request: FastifyRequest,
+  body: string,
+  done: (error: Error | null, body?: unknown) => void,
+): void => {
+  try {
+    done(null, JSON.parse(body));
+  } catch (error) {
+    done(Object.assign(new Error('The body is not valid JSON', { cause: error }), { statusCode: 400 }), undefined);
+  }
+};
+
+/**
  * The routes TradeCentric calls, authenticated with the TradeCentric API key and answering errors in TradeCentric's own
  * formats: `{ message }` for a session request and `{ error }` for a purchase order.
  */
 export const tradeCentricRoute: FastifyPluginAsyncTypebox<TradeCentricRouteOptions> = async (fastify, opts) => {
+  fastify.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, parseJsonForm);
+
   fastify.post(
     '/punchout-sessions',
     {

@@ -26,7 +26,7 @@ export const Url = () => Type.String({ minLength: 1, maxLength: 2048 });
 export const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
 
 /**
- * An object that may also come as an empty array, as PHP callers serialize an object with no fields.
+ * An object that may also come as an empty array, as some callers send for an object with no fields.
  */
 export const EmptyAsArray = <T extends TSchema>(schema: T) =>
   Type.Union([schema, Type.Array(Type.Never(), { maxItems: 0 })]);

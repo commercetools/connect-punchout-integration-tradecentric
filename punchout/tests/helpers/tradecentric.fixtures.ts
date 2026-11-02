@@ -79,8 +79,8 @@ export const aSandboxSetupRequest = () => ({
 });
 
 /**
- * A session request as the TradeCentric PunchOut2Go test client sends it: PHP serializes the empty `custom` as an array
- * and the empty `data` of the contact as an array too.
+ * A session request as the TradeCentric PunchOut2Go test client sends it, with empty objects as arrays: the empty
+ * `custom` and the empty `data` of the contact.
  */
 export const aPunchOut2GoSetupRequest = () => ({
   pos: 'je6ae8af6217ffc',

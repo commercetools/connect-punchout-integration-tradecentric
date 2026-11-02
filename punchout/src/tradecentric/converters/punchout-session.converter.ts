@@ -3,12 +3,13 @@ import type { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
 
 /**
  * Converts TradeCentric's session request into the punchout session draft core understands. TradeCentric sends `null`
- * for the fields it leaves empty; they become `undefined`, so they are left out once serialized.
+ * for the fields it leaves empty; they become `undefined`, so they are left out once serialized. A session request without
+ * an operation is a `create`.
  *
  * @param request a validated session request.
  */
 export const convertPunchoutSessionDraft = (request: SetupRequestDto): PunchoutSessionDraft => ({
-  operation: request.operation,
+  operation: request.operation ?? 'create',
   buyer: convertBuyer(request),
   shipTo: convertShipTo(request),
   returnUrl: request.return_url,

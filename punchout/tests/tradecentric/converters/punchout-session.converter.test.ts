@@ -36,6 +36,18 @@ describe('convertPunchoutSessionDraft', () => {
     });
   });
 
+  test('it should create the session when TradeCentric leaves the operation out', () => {
+    // Arrange
+    const request = aSetupRequest();
+    delete request.operation;
+
+    // Act
+    const setup = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(setup.operation).toBe('create');
+  });
+
   test('it should leave out what the buyer system did not send', () => {
     // Arrange
     const request = aSetupRequest();

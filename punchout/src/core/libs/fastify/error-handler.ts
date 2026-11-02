@@ -26,7 +26,8 @@ const toResponse: ErrorFormatter = (error: AppError): ErrorResponse => ({
 });
 
 /**
- * Turns whatever a handler threw into an application error. Unexpected errors keep nothing but their cause.
+ * Turns whatever a handler threw into an application error. Client errors Fastify raises, such as a content type it
+ * cannot read, keep their status. Unexpected errors keep nothing but their cause.
  */
 const toAppError = (error: FastifyError | Error): AppError => {
   if (error instanceof AppError) {
@@ -39,6 +40,10 @@ const toAppError = (error: FastifyError | Error): AppError => {
 
   if ('statusCode' in error && error.statusCode === 400) {
     return new ErrorInvalidInput(error.message);
+  }
+
+  if ('statusCode' in error && error.statusCode !== undefined && error.statusCode >= 400 && error.statusCode < 500) {
+    return new AppError('InvalidInput', error.statusCode, error.message);
   }
 
   return new ErrorGeneral('Internal server error', { cause: error });

@@ -50,6 +50,27 @@ const app = async (logger: Logger = fakeLogger()) => {
 };
 
 describe('punchout session routes', () => {
+  test('it should answer 415 in the commercetools error format for a content type it cannot read', async () => {
+    // Arrange
+    const server = await app();
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/punchout-sessions/ses-1/cart-transfers',
+      headers: { ...auth, 'content-type': 'application/xml' },
+      payload: '<cart />',
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(415);
+    expect(response.json()).toMatchObject({
+      statusCode: 415,
+      message: 'Unsupported Media Type',
+      errors: [{ code: 'InvalidInput', message: 'Unsupported Media Type' }],
+    });
+  });
+
   test.each([
     ['GET', '/punchout-sessions/ses-1', undefined],
     ['POST', '/punchout-sessions/ses-1/cart-transfers', validCart],

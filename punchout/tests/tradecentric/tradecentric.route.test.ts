@@ -98,6 +98,24 @@ describe('POST /tradecentric/punchout-sessions', () => {
     );
   });
 
+  test('it should answer 415 for a content type it cannot read', async () => {
+    // Arrange
+    const { server, punchoutService } = await app();
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/tradecentric/punchout-sessions',
+      headers: { ...auth, 'content-type': 'application/xml' },
+      payload: '<setuprequest />',
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(415);
+    expect(response.json()).toEqual({ message: 'Unsupported Media Type' });
+    expect(punchoutService.createPunchoutSession).not.toHaveBeenCalled();
+  });
+
   test('it should accept the session request of the PunchOut2Go test client, sent as a form', async () => {
     // Arrange
     const { server, punchoutService } = await app();

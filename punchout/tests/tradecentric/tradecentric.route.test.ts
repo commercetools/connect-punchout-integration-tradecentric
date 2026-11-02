@@ -74,6 +74,27 @@ describe('POST /tradecentric/punchout-sessions', () => {
     );
   });
 
+  test('it should accept a session request without an operation and create the session', async () => {
+    // Arrange
+    const { server, punchoutService } = await app();
+    const payload = aSetupRequest();
+    delete payload.operation;
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/tradecentric/punchout-sessions',
+      headers: auth,
+      payload,
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(200);
+    expect(punchoutService.createPunchoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'create' }),
+    );
+  });
+
   test("it should answer a refused session with the merchant's error page, as TradeCentric expects", async () => {
     // Arrange
     const { server, punchoutService } = await app();

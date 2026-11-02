@@ -1,4 +1,4 @@
-import { MAX_LINES, Nullable, Text, Url } from '@core/dtos/common.dto.js';
+import { EmptyAsArray, MAX_LINES, Nullable, Text, Url } from '@core/dtos/common.dto.js';
 import Type, { type Static } from 'typebox';
 
 /**
@@ -48,10 +48,12 @@ export const SetupRequestDto = Type.Object({
     }),
     custom: Type.Optional(
       Nullable(
-        Type.Object({
-          organisation_name: Type.Optional(Nullable(Text())),
-          organisation_id: Type.Optional(Nullable(Text())),
-        }),
+        EmptyAsArray(
+          Type.Object({
+            organisation_name: Type.Optional(Nullable(Text())),
+            organisation_id: Type.Optional(Nullable(Text())),
+          }),
+        ),
       ),
     ),
   }),

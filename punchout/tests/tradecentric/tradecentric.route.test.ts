@@ -1,7 +1,12 @@
 import { ErrorInvalidInput, ErrorPunchoutRefused, ErrorUnauthorized } from '@core/libs/errors/app.error.js';
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { aPunchoutService, createTestServer, fakeLogger } from '@tests/helpers/server.helper.js';
-import { aPurchaseOrder, aSandboxSetupRequest, aSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
+import {
+  aPunchOut2GoSetupRequest,
+  aPurchaseOrder,
+  aSandboxSetupRequest,
+  aSetupRequest,
+} from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
 import { tradeCentricRoute } from '@tradecentric/tradecentric.route.js';
 import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
@@ -109,6 +114,29 @@ describe('POST /tradecentric/punchout-sessions', () => {
     expect(response.statusCode).toBe(415);
     expect(response.json()).toEqual({ message: 'Unsupported Media Type' });
     expect(punchoutService.createPunchoutSession).not.toHaveBeenCalled();
+  });
+
+  test('it should accept the session request of the PunchOut2Go test client, sent as a form', async () => {
+    // Arrange
+    const { server, punchoutService } = await app();
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/tradecentric/punchout-sessions',
+      headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: JSON.stringify(aPunchOut2GoSetupRequest()),
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(200);
+    expect(punchoutService.createPunchoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'create',
+        externalSessionId: 'je6ae8af6217ffc',
+        buyer: { email: 'david.sanchez@commercetools.com', name: 'David Sanchez', uniqueId: 'david.sanchez' },
+      }),
+    );
   });
 
   test('it should answer 400 when the form body is not JSON', async () => {

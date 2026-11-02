@@ -79,6 +79,62 @@ export const aSandboxSetupRequest = () => ({
 });
 
 /**
+ * A session request as the TradeCentric PunchOut2Go test client sends it: PHP serializes the empty `custom` as an array
+ * and the empty `data` of the contact as an array too.
+ */
+export const aPunchOut2GoSetupRequest = () => ({
+  pos: 'je6ae8af6217ffc',
+  return_url: 'https://connect.tradecentric.com/gateway/link/api/id/je6ae8af6217ffc',
+  params: {
+    header: {
+      to: { data: [], '0': { data: [], value: '2816', domain: 'DUNS' } },
+      from: { data: [], '0': { data: [], value: '2816', domain: 'NetworkID' } },
+      sender: {
+        data: { UserAgent: 'PunchOut2Go Test Client v1' },
+        '0': { data: { SharedSecret: 'testing' }, value: 'testing@punchout2go.com', domain: 'Punchout2goClientId' },
+      },
+    },
+    type: 'setuprequest',
+    operation: 'create',
+    mode: 'test',
+    body: {
+      data: {
+        User: 'david.sanchez',
+        UserEmail: 'david.sanchez@commercetools.com',
+        UserPrintableName: 'David Sanchez',
+        UserFirstName: '',
+        UserLastName: '',
+      },
+      contact: {
+        data: [],
+        email: 'david.sanchez@commercetools.com',
+        name: 'David Sanchez',
+        unique: 'david.sanchez',
+      },
+      buyercookie: 'Zc6ae8af61d5eae',
+      postform:
+        'https://portal.tradecentric.com/commercetools_poc/console/tools/punchout/session/1936166/act/order?buyercookie=Zc6ae8af61d5eae&i=e51e9ee139fd86de82381a82a9d73317',
+      shipping: {
+        data: {
+          address_name: 'Main Office',
+          shipping_id: 'Main',
+          shipping_business: '',
+          shipping_to: 'David Sanchez',
+          shipping_street: '8401 Mayland Dr #5889',
+          shipping_city: 'Richmond',
+          shipping_state: 'VA',
+          shipping_zip: '23294',
+          shipping_country: 'United States',
+          country_id: 'US',
+        },
+      },
+      items: [{ primaryId: 'AAA', secondaryId: '', type: 'in' }],
+    },
+    custom: [],
+  },
+});
+
+/**
  * A purchase order as TradeCentric documents it (Purchase Order: Standard JSON payload).
  */
 export const aPurchaseOrder = (): PurchaseOrderDto => {

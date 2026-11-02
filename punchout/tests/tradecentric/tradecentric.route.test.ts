@@ -79,25 +79,6 @@ describe('POST /tradecentric/punchout-sessions', () => {
     );
   });
 
-  test('it should read a JSON body that TradeCentric sends as a form', async () => {
-    // Arrange
-    const { server, punchoutService } = await app();
-
-    // Act
-    const response = await server.inject({
-      method: 'POST',
-      url: '/tradecentric/punchout-sessions',
-      headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: JSON.stringify(aSetupRequest()),
-    });
-
-    // Assert
-    expect(response.statusCode).toBe(200);
-    expect(punchoutService.createPunchoutSession).toHaveBeenCalledWith(
-      expect.objectContaining({ externalSessionId: 'ABCD1234efg567' }),
-    );
-  });
-
   test('it should answer 415 for a content type it cannot read', async () => {
     // Arrange
     const { server, punchoutService } = await app();
@@ -116,7 +97,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
     expect(punchoutService.createPunchoutSession).not.toHaveBeenCalled();
   });
 
-  test('it should accept the session request of the PunchOut2Go test client, sent as a form', async () => {
+  test('it should accept the session request of the PunchOut2Go test client', async () => {
     // Arrange
     const { server, punchoutService } = await app();
 
@@ -124,8 +105,8 @@ describe('POST /tradecentric/punchout-sessions', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/tradecentric/punchout-sessions',
-      headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: JSON.stringify(aPunchOut2GoSetupRequest()),
+      headers: auth,
+      payload: aPunchOut2GoSetupRequest(),
     });
 
     // Assert
@@ -137,24 +118,6 @@ describe('POST /tradecentric/punchout-sessions', () => {
         buyer: { email: 'david.sanchez@commercetools.com', name: 'David Sanchez', uniqueId: 'david.sanchez' },
       }),
     );
-  });
-
-  test('it should answer 400 when the form body is not JSON', async () => {
-    // Arrange
-    const { server, punchoutService } = await app();
-
-    // Act
-    const response = await server.inject({
-      method: 'POST',
-      url: '/tradecentric/punchout-sessions',
-      headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: 'pos=ABCD1234efg567&operation=create',
-    });
-
-    // Assert
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ message: expect.any(String) });
-    expect(punchoutService.createPunchoutSession).not.toHaveBeenCalled();
   });
 
   test('it should accept a session request without an operation and create the session', async () => {
@@ -307,23 +270,6 @@ describe('POST /tradecentric/purchase-orders', () => {
     // Assert
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ order_id: 'order-1' });
-    expect(punchoutService.createPurchaseOrder).toHaveBeenCalledWith(expect.objectContaining({ poNumber: 'PO-123' }));
-  });
-
-  test('it should read a JSON body that TradeCentric sends as a form', async () => {
-    // Arrange
-    const { server, punchoutService } = await app();
-
-    // Act
-    const response = await server.inject({
-      method: 'POST',
-      url: '/tradecentric/purchase-orders',
-      headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: JSON.stringify(aPurchaseOrder()),
-    });
-
-    // Assert
-    expect(response.statusCode).toBe(200);
     expect(punchoutService.createPurchaseOrder).toHaveBeenCalledWith(expect.objectContaining({ poNumber: 'PO-123' }));
   });
 

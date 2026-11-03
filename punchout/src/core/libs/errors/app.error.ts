@@ -17,6 +17,8 @@ export type AppErrorOptions = {
  * `code` becomes the error entry's code and `httpStatus` the response status.
  */
 export class AppError extends Error {
+  readonly code: string;
+  readonly httpStatus: number;
   readonly fields: ErrorFields;
   readonly privateFields: ErrorFields;
 
@@ -25,14 +27,11 @@ export class AppError extends Error {
    * @param httpStatus status the response carries.
    * @param message text safe to show to the caller.
    */
-  constructor(
-    readonly code: string,
-    readonly httpStatus: number,
-    message: string,
-    options: AppErrorOptions = {},
-  ) {
+  constructor(code: string, httpStatus: number, message: string, options: AppErrorOptions = {}) {
     super(message, { cause: options.cause });
     this.name = new.target.name;
+    this.code = code;
+    this.httpStatus = httpStatus;
     this.fields = options.fields ?? {};
     this.privateFields = options.privateFields ?? {};
   }
@@ -47,6 +46,19 @@ export class ErrorInvalidInput extends AppError {
    */
   constructor(message: string, options: AppErrorOptions = {}) {
     super('InvalidInput', 400, message, options);
+  }
+}
+
+/**
+ * The request is valid, but the resource it acts on is not in a state that allows it, such as a cart that is no longer
+ * active.
+ */
+export class ErrorInvalidOperation extends AppError {
+  /**
+   * @param message what prevents the operation, in terms the caller can fix.
+   */
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super('InvalidOperation', 400, message, options);
   }
 }
 
@@ -67,16 +79,15 @@ export class ErrorUnauthorized extends AppError {
  * buyer to `errorUrl`, the merchant's error page, instead of the store.
  */
 export class ErrorPunchoutRefused extends AppError {
+  readonly errorUrl: string;
+
   /**
    * @param message why the session is refused, for the gateway's and the merchant's support teams.
    * @param errorUrl the merchant's error page for this refusal.
    */
-  constructor(
-    message: string,
-    readonly errorUrl: string,
-    options: AppErrorOptions = {},
-  ) {
+  constructor(message: string, errorUrl: string, options: AppErrorOptions = {}) {
     super('PunchoutRefused', 400, message, options);
+    this.errorUrl = errorUrl;
   }
 }
 
@@ -145,11 +156,14 @@ export class ErrorGeneral extends AppError {
  * The service cannot start because its configuration is missing or not valid.
  */
 export class ErrorConfiguration extends Error {
+  readonly variables: string[];
+
   /**
    * @param variables names of the variables at fault. Their values are never included.
    */
-  constructor(readonly variables: string[]) {
+  constructor(variables: string[]) {
     super(`Invalid configuration: ${variables.join(', ')}`);
     this.name = 'ErrorConfiguration';
+    this.variables = variables;
   }
 }

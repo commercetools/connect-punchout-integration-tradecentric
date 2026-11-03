@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type ByProjectKeyRequestBuilder, createApiBuilderFromCtpClient } from '@commercetools/platform-sdk';
 import { ClientBuilder, type Middleware, type RetryMiddlewareOptions } from '@commercetools/ts-client';
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
+import { type CartApi, DefaultCartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import { type CustomerApi, DefaultCustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
 import { DefaultSessionApi, type SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 
@@ -21,6 +22,7 @@ export type ApiDependencies = {
 export type ApiFactories = {
   session?: (dependencies: ApiDependencies) => SessionApi;
   customer?: (dependencies: ApiDependencies) => CustomerApi;
+  cart?: (dependencies: ApiDependencies) => CartApi;
 };
 
 export type CommercetoolsClientOptions = {
@@ -62,11 +64,14 @@ export class CommercetoolsClient {
   private readonly dependencies: ApiDependencies;
   private sessionApi: SessionApi | undefined;
   private customerApi: CustomerApi | undefined;
+  private cartApi: CartApi | undefined;
+  private readonly options: CommercetoolsClientOptions;
 
   /**
    * @param options credentials, hosts and the extension points of the client.
    */
-  constructor(private readonly options: CommercetoolsClientOptions) {
+  constructor(options: CommercetoolsClientOptions) {
+    this.options = options;
     const tokens = new AccessTokenProvider({
       authUrl: options.authUrl,
       clientId: options.clientId,
@@ -93,6 +98,15 @@ export class CommercetoolsClient {
     this.customerApi ??= this.options.apis?.customer?.(this.dependencies) ?? new DefaultCustomerApi(this.dependencies);
 
     return this.customerApi;
+  }
+
+  /**
+   * The Cart API.
+   */
+  get cart(): CartApi {
+    this.cartApi ??= this.options.apis?.cart?.(this.dependencies) ?? new DefaultCartApi(this.dependencies);
+
+    return this.cartApi;
   }
 }
 

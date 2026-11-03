@@ -1,12 +1,23 @@
+import type { Cart } from '@commercetools/platform-sdk';
 import type { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import type { MerchantClient } from '@core/clients/merchant.client.js';
 import type { CoreConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
-import { ErrorNotFound, ErrorNotImplemented, ErrorPunchoutRefused } from '@core/libs/errors/app.error.js';
+import {
+  ErrorInvalidInput,
+  ErrorInvalidOperation,
+  ErrorNotFound,
+  ErrorNotImplemented,
+  ErrorPunchoutRefused,
+} from '@core/libs/errors/app.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
+import { convertCartTransfer } from '@core/services/converters/cart-transfer.converter.js';
+import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
 import type {
   CartTransfer,
+  CartTransferLineRequest,
+  CartTransferRequest,
   PunchoutSession,
   PunchoutSessionDraft,
   PurchaseOrder,
@@ -25,10 +36,14 @@ export type PunchoutServiceDependencies = {
  * `createPunchoutSession` and `createPurchaseOrder`; the punchout session routes call the rest.
  */
 export class PunchoutService {
+  protected readonly dependencies: PunchoutServiceDependencies;
+
   /**
    * @param dependencies the systems the flow talks to.
    */
-  constructor(protected readonly dependencies: PunchoutServiceDependencies) {}
+  constructor(dependencies: PunchoutServiceDependencies) {
+    this.dependencies = dependencies;
+  }
 
   /**
    * Step 1: finds the buyer's commercetools customer by email, keeps the session in the commercetools Session API,
@@ -93,6 +108,19 @@ export class PunchoutService {
    * @throws ErrorNotFound when the session does not exist, has expired or is not a punchout session.
    */
   async getPunchoutSession(sessionId: string): Promise<PunchoutSession> {
+    const { punchoutSession } = await this.readPunchoutSession(sessionId);
+
+    return punchoutSession;
+  }
+
+  /**
+   * The commercetools session behind a punchout session, and the punchout session the merchant sees.
+   *
+   * @throws ErrorNotFound when the session does not exist, has expired or is not a punchout session.
+   */
+  private async readPunchoutSession(
+    sessionId: string,
+  ): Promise<{ session: Session; punchoutSession: PunchoutSession }> {
     const session = await this.dependencies.commercetoolsClient.session.get(sessionId);
     const draft = session.metadata.punchout;
 
@@ -102,22 +130,124 @@ export class PunchoutService {
       throw new ErrorNotFound('punchout session', sessionId);
     }
 
-    return convertPunchoutSession(session, draft, customerId);
+    return { session, punchoutSession: convertPunchoutSession(session, draft, customerId) };
   }
 
   /**
-   * Step 2: sends the cart back to the gateway and answers where to send the browser.
+   * Step 2: reads the buyer's cart, sends it to the gateway and answers where to send the browser. A session transfers
+   * one cart: sending the same cart again answers the same redirect URL without sending it twice.
    *
-   * @throws ErrorNotFound when the session does not exist or has expired.
+   * @param sessionId the punchout session.
+   * @param request the cart id and what the merchant says about its lines, shipping and tax.
+   * @throws ErrorNotFound when the session or the cart does not exist, or the cart is not the buyer's.
+   * @throws ErrorInvalidOperation when the session already sent another cart, the cart is no longer active or a line has
+   * no classification.
+   * @throws ErrorInvalidInput when the request names a line the cart does not have.
    */
-  async createCartTransfer(sessionId: string, cart: CartTransfer): Promise<{ redirectUrl: string }> {
-    const session = await this.getPunchoutSession(sessionId);
+  async createCartTransfer(sessionId: string, request: CartTransferRequest): Promise<{ redirectUrl: string }> {
+    const { logger, punchoutGatewayService } = this.dependencies;
 
-    const answer = await this.dependencies.punchoutGatewayService.sendCartTransfer(session, cart);
+    const { session, punchoutSession } = await this.readPunchoutSession(sessionId);
+    const sentTransfer = readSentTransfer(session);
 
-    this.dependencies.logger.info({ sessionId, lines: cart.lines.length }, 'Cart transferred');
+    if (sentTransfer?.cartId === request.cartId) {
+      logger.info({ sessionId, cartId: request.cartId }, 'Cart already transferred');
+
+      return { redirectUrl: sentTransfer.redirectUrl };
+    }
+
+    if (sentTransfer) {
+      throw new ErrorInvalidOperation('The punchout session has already transferred another cart');
+    }
+
+    const cart = await this.readBuyerCart(request, punchoutSession.customerId);
+    const transfer = this.buildCartTransfer(cart, request);
+
+    const answer = await punchoutGatewayService.sendCartTransfer(punchoutSession, transfer);
+
+    await this.recordSentTransfer(sessionId, request.cartId, answer.redirectUrl);
+
+    logger.info({ sessionId, cartId: request.cartId, lines: transfer.lines.length }, 'Cart transferred');
 
     return answer;
+  }
+
+  /**
+   * The cart the request names, when it is the buyer's, still active, and has every line the request names.
+   *
+   * @throws ErrorNotFound when the cart does not exist or is not the buyer's, without telling the two apart.
+   * @throws ErrorInvalidOperation when the cart is no longer active.
+   * @throws ErrorInvalidInput when the request names a line the cart does not have.
+   */
+  private async readBuyerCart(request: CartTransferRequest, customerId: string): Promise<Cart> {
+    const cart = await this.dependencies.commercetoolsClient.cart.get(request.cartId);
+
+    if (cart.customerId !== customerId) {
+      throw new ErrorNotFound('cart', request.cartId);
+    }
+
+    if (cart.cartState !== 'Active') {
+      throw new ErrorInvalidOperation(`The cart is ${cart.cartState}, and only an active cart can be transferred`);
+    }
+
+    const unknownLineItems = findUnknownLines(request.lineItems, cart.lineItems);
+    const unknownCustomLineItems = findUnknownLines(request.customLineItems, cart.customLineItems);
+
+    if (unknownLineItems.length > 0 || unknownCustomLineItems.length > 0) {
+      throw new ErrorInvalidInput('The request names lines the cart does not have', {
+        fields: { lineItems: unknownLineItems, customLineItems: unknownCustomLineItems },
+      });
+    }
+
+    return cart;
+  }
+
+  /**
+   * The cart transfer, with each line described by the request, else by what the cart holds in the places
+   * `readCartFields` reads, in the locale its name resolves to.
+   *
+   * @throws ErrorInvalidOperation naming every line that has no classification, which the gateway requires.
+   */
+  private buildCartTransfer(cart: Cart, request: CartTransferRequest): CartTransfer {
+    const fieldValues = readCartFields(cart);
+    const transfer = convertCartTransfer(cart, request, { fieldValues });
+
+    const lineNames = [
+      ...cart.lineItems.map((lineItem) => `line item ${lineItem.id}`),
+      ...cart.customLineItems.map((customLineItem) => `custom line item ${customLineItem.id}`),
+    ];
+    const unclassified = transfer.lines
+      .map((line, index) => ({ line, name: lineNames[index] }))
+      .filter(({ line }) => !line.classification)
+      .map(({ line, name }) => `${line.sku} (${name})`);
+
+    if (unclassified.length > 0) {
+      throw new ErrorInvalidOperation(
+        `Every line needs a classification, and these have none: ${unclassified.join(', ')}`,
+      );
+    }
+
+    return transfer;
+  }
+
+  /**
+   * Keeps the transferred cart as the session's cart and the sent transfer in its metadata, so a repeated request
+   * answers the same redirect URL. A failure is logged and not answered: the cart has already reached the gateway.
+   */
+  private async recordSentTransfer(sessionId: string, cartId: string, redirectUrl: string): Promise<void> {
+    const { commercetoolsClient, logger } = this.dependencies;
+
+    try {
+      const session = await commercetoolsClient.session.get(sessionId);
+      const transfer: SentTransfer = { cartId, status: 'sent', redirectUrl, sentAt: new Date().toISOString() };
+
+      await commercetoolsClient.session.update(sessionId, [
+        { action: 'setCart', cartRef: { id: cartId } },
+        { action: 'setMetadata', metadata: { ...session.metadata, transfer } },
+      ]);
+    } catch (cause: unknown) {
+      logger.warn({ sessionId, cartId, cause }, 'The transferred cart could not be recorded on the session');
+    }
   }
 
   /**
@@ -127,6 +257,50 @@ export class PunchoutService {
     throw new ErrorNotImplemented('purchase order');
   }
 }
+
+/**
+ * A cart transfer the gateway accepted, as the session's metadata keeps it.
+ */
+type SentTransfer = {
+  cartId: string;
+  status: 'sent';
+  redirectUrl: string;
+  sentAt: string;
+};
+
+/**
+ * The transfer the session already sent, if any.
+ */
+const readSentTransfer = (session: Session): SentTransfer | undefined => {
+  const transfer = session.metadata.transfer;
+
+  if (typeof transfer !== 'object' || transfer === null) {
+    return undefined;
+  }
+
+  if (!('status' in transfer) || !('cartId' in transfer) || !('redirectUrl' in transfer) || !('sentAt' in transfer)) {
+    return undefined;
+  }
+
+  const { status, cartId, redirectUrl, sentAt } = transfer;
+
+  if (
+    status !== 'sent' ||
+    typeof cartId !== 'string' ||
+    typeof redirectUrl !== 'string' ||
+    typeof sentAt !== 'string'
+  ) {
+    return undefined;
+  }
+
+  return { status, cartId, redirectUrl, sentAt };
+};
+
+/**
+ * The ids of the requested lines that are not lines of the cart.
+ */
+const findUnknownLines = (requests: CartTransferLineRequest[] = [], lines: { id: string }[]): string[] =>
+  requests.filter((request) => !lines.some((line) => line.id === request.id)).map((request) => request.id);
 
 /**
  * Whether the metadata of a session is the draft `createPunchoutSession` stored.

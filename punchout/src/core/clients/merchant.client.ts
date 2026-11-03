@@ -20,10 +20,14 @@ export type MerchantClientOptions = {
  * comes from the connector and was not altered, and carries the correlation id of the request being served.
  */
 export class MerchantClient {
+  private readonly options: MerchantClientOptions;
+
   /**
    * @param options the HMAC key and how long to wait for the merchant.
    */
-  constructor(private readonly options: MerchantClientOptions) {}
+  constructor(options: MerchantClientOptions) {
+    this.options = options;
+  }
 
   /**
    * Posts a payload to a merchant endpoint and answers its JSON reply.

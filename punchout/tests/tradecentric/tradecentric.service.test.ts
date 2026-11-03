@@ -1,4 +1,5 @@
 import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
+import type { CartTransfer } from '@core/services/types/punchout.type.js';
 import { aPunchoutService } from '@tests/helpers/server.helper.js';
 import { aPurchaseOrder, aSandboxSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
@@ -16,9 +17,22 @@ const session = {
   expiresAt: '2026-10-28T11:00:00.000Z',
 };
 
-const cart = {
+const cart: CartTransfer = {
+  cartId: 'cart-1',
   currency: 'USD',
-  lines: [{ lineId: 'li-1', sku: 'SKU-1', quantity: 2, unitPrice: 10.5, description: 'Crane hook' }],
+  total: 21,
+  lines: [
+    {
+      externalLineId: 'cart1-1',
+      sku: 'SKU-1',
+      quantity: 2,
+      unitPrice: 10.5,
+      description: 'Crane hook',
+      language: 'en-US',
+      unitOfMeasure: 'EA',
+      classification: '24101600',
+    },
+  ],
 };
 
 const service = () => {
@@ -98,14 +112,18 @@ describe('TradeCentricService.sendCartTransfer', () => {
       body: {
         total: 21,
         currency: 'USD',
+        data: { edit_mode: 0 },
         items: [
           {
             quantity: 2,
             supplierid: 'SKU-1',
-            supplierauxid: 'li-1',
+            supplierauxid: 'cart1-1',
             description: 'Crane hook',
             unitprice: 10.5,
             currency: 'USD',
+            uom: 'EA',
+            classification: '24101600',
+            language: 'en-US',
           },
         ],
       },

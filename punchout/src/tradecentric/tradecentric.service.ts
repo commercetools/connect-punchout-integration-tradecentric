@@ -24,10 +24,14 @@ export type TradeCentricServiceOptions = {
  * core, and converts what core sends back into TradeCentric's format and calls TradeCentric through the client.
  */
 export class TradeCentricService implements PunchoutGatewayService {
+  private readonly options: TradeCentricServiceOptions;
+
   /**
    * @param options the TradeCentric client and core's PunchOut service.
    */
-  constructor(private readonly options: TradeCentricServiceOptions) {}
+  constructor(options: TradeCentricServiceOptions) {
+    this.options = options;
+  }
 
   /**
    * Opens a punchout session from TradeCentric's session request and answers the start URL.

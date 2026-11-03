@@ -3,18 +3,28 @@
  */
 export type ReturnCartRequest = {
   body: {
+    /**
+     * The gross total of the cart: the items plus shipping and tax.
+     */
     total: number;
     currency: string;
-    data?: {
+    data: {
+      /**
+       * Whether the buyer may come back to edit the cart: 0 for no, 1 for yes.
+       */
+      edit_mode: 0 | 1;
       shipping?: number;
+      shipping_description?: string;
       tax?: number;
+      tax_description?: string;
     };
     items: ReturnCartItem[];
   };
 };
 
 /**
- * One line of the return cart. `supplierauxid` carries the merchant's line id, which comes back on the purchase order.
+ * One line of the return cart. `supplierauxid` carries the connector's external line id, which comes back on the
+ * purchase order.
  */
 export type ReturnCartItem = {
   quantity: number;
@@ -23,9 +33,14 @@ export type ReturnCartItem = {
   description: string;
   unitprice: number;
   currency: string;
-  uom?: string;
+  uom: string;
   classification?: string;
+  classdomain?: string;
+  language?: string;
   data?: {
+    manufacturer?: string;
+    manufacturer_id?: string;
+    lead_time?: number;
     image_url?: string;
   };
 };

@@ -1,11 +1,14 @@
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { punchoutSessionRoute } from '@core/routes/punchout-session.route.js';
+import { aCart } from '@tests/helpers/cart.fixtures.js';
 import { aSession } from '@tests/helpers/commercetools.mock.js';
 import { MERCHANT_INBOUND_API_KEY } from '@tests/helpers/config.helper.js';
 import {
   aPunchoutService,
   createTestServer,
+  fakeCartApi,
   fakeLogger,
   fakePunchoutGatewayService,
   fakeSessionApi,
@@ -14,11 +17,12 @@ import {
 const auth = { 'x-api-key': MERCHANT_INBOUND_API_KEY };
 
 const validCart = {
-  currency: 'USD',
-  lines: [{ lineId: 'li-1', sku: 'SKU-1', quantity: 2, unitPrice: 10.5, description: 'Crane hook' }],
+  cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
+  shippingDescription: 'Ground',
+  lineItems: [{ id: 'li-1', classification: '24101600', leadTimeDays: 3 }],
 };
 
-const app = async (logger: Logger = fakeLogger()) => {
+const app = async (logger: Logger = fakeLogger(), cartFailure?: Error) => {
   const sessionApi = fakeSessionApi();
   vi.mocked(sessionApi.get).mockResolvedValue(
     aSession({
@@ -38,7 +42,14 @@ const app = async (logger: Logger = fakeLogger()) => {
   );
   const punchoutGatewayService = fakePunchoutGatewayService();
   vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
-  const punchoutService = aPunchoutService({ logger, sessionApi, punchoutGatewayService });
+  vi.mocked(sessionApi.update).mockResolvedValue(aSession());
+  const cartApi = fakeCartApi();
+  if (cartFailure) {
+    vi.mocked(cartApi.get).mockRejectedValue(cartFailure);
+  } else {
+    vi.mocked(cartApi.get).mockResolvedValue(aCart());
+  }
+  const punchoutService = aPunchoutService({ logger, sessionApi, cartApi, punchoutGatewayService });
   const server = await createTestServer(logger);
 
   await server.register(punchoutSessionRoute, {
@@ -122,11 +133,43 @@ describe('punchout session routes', () => {
     expect(response.json()).toEqual({ redirectUrl: 'https://tc.test/return' });
   });
 
+  test("it should answer a commercetools error with commercetools' code, message and status", async () => {
+    // Arrange
+    const failure = new CommercetoolsApiError({
+      statusCode: 503,
+      body: {
+        message: 'Service unavailable',
+        errors: [{ code: 'ServiceUnavailable', message: 'Service unavailable' }],
+      },
+    });
+    const server = await app(fakeLogger(), failure);
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/punchout-sessions/ses-1/cart-transfers',
+      headers: auth,
+      payload: validCart,
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      statusCode: 503,
+      message: 'Service unavailable',
+      errors: [{ code: 'ServiceUnavailable', message: 'Service unavailable' }],
+    });
+  });
+
   test.each([
-    ['a line without its fields', { currency: 'USD', lines: [{ sku: 'SKU-1' }] }],
-    ['a currency that is not an ISO code', { ...validCart, currency: 'us$' }],
-    ['more lines than the limit', { ...validCart, lines: Array(1001).fill(validCart.lines[0]) }],
-    ['a field longer than its limit', { ...validCart, lines: [{ ...validCart.lines[0], sku: 'x'.repeat(256) }] }],
+    ['no cart id', { lineItems: validCart.lineItems }],
+    ['the lines of the former body', { currency: 'USD', lines: [{ lineId: 'li-1', sku: 'SKU-1' }] }],
+    ['a line without its id', { ...validCart, lineItems: [{ classification: '24101600' }] }],
+    ['a lead time that is not a whole number', { ...validCart, lineItems: [{ id: 'li-1', leadTimeDays: 1.5 }] }],
+    ['an amount for a line', { ...validCart, lineItems: [{ id: 'li-1', unitPrice: 1 }] }],
+    ['a field under its former name', { ...validCart, lineItems: [{ id: 'li-1', classificationDomain: 'UNSPSC' }] }],
+    ['more lines than the limit', { ...validCart, lineItems: Array(1001).fill({ id: 'li-1' }) }],
+    ['a field longer than its limit', { ...validCart, lineItems: [{ id: 'li-1', classification: 'x'.repeat(256) }] }],
   ])('it should refuse a cart transfer with %s', async (_case, payload) => {
     // Arrange
     const server = await app();

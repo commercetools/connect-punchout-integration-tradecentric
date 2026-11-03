@@ -114,6 +114,7 @@ describe('CommercetoolsClient', () => {
     const custom: SessionApi = {
       create: vi.fn(),
       get: vi.fn().mockResolvedValue(aSession({ id: 'custom' })),
+      update: vi.fn(),
     };
 
     // Act

@@ -1,3 +1,4 @@
+import type { CartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import type { CustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
 import type { SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
@@ -27,6 +28,7 @@ export const fakePunchoutGatewayService = (): PunchoutGatewayService => ({
 export const fakeSessionApi = (): SessionApi => ({
   create: vi.fn(),
   get: vi.fn(),
+  update: vi.fn(),
 });
 
 /**
@@ -36,20 +38,30 @@ export const fakeCustomerApi = (): CustomerApi => ({
   findByEmail: vi.fn(),
 });
 
+/**
+ * A Cart API whose calls can be asserted.
+ */
+export const fakeCartApi = (): CartApi => ({
+  get: vi.fn(),
+});
+
 export type PunchoutServiceTestOptions = {
   logger?: Logger;
   sessionApi?: SessionApi;
   customerApi?: CustomerApi;
+  cartApi?: CartApi;
   punchoutGatewayService?: PunchoutGatewayService;
 };
 
 /**
- * A PunchOut service on the test configuration, with fakes for the Session API and the gateway service unless given.
+ * A PunchOut service on the test configuration, with fakes for the commercetools APIs and the gateway service unless
+ * given.
  */
 export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): PunchoutService => {
   const config = testConfig();
   const sessionApi = options.sessionApi ?? fakeSessionApi();
   const customerApi = options.customerApi ?? fakeCustomerApi();
+  const cartApi = options.cartApi ?? fakeCartApi();
 
   return new PunchoutService({
     config,
@@ -62,7 +74,11 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
       apiUrl: config.apiUrl,
       sessionUrl: config.sessionUrl,
       correlationId: () => undefined,
-      apis: { session: () => sessionApi, customer: () => customerApi },
+      apis: {
+        session: () => sessionApi,
+        customer: () => customerApi,
+        cart: () => cartApi,
+      },
     }),
     merchantClient: new MerchantClient({
       hmacKey: config.merchantOutboundHmacKey,

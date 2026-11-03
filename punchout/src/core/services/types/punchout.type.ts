@@ -66,24 +66,76 @@ export type PunchoutSession = {
 };
 
 /**
- * A cart line as the merchant transfers it. `lineId` comes back on the purchase order line.
+ * What the merchant may say about one line of the cart it transfers. Every field it leaves out is read from the cart.
  */
-export type CartLine = {
-  lineId: string;
-  sku: string;
-  quantity: number;
-  unitPrice: number;
-  description: string;
+export type CartTransferLineRequest = {
+  /**
+   * The id of the line item or custom line item in the cart.
+   */
+  id: string;
+  description?: string;
   unitOfMeasure?: string;
   classification?: string;
+  classificationScheme?: string;
+  manufacturerName?: string;
+  manufacturerPartNumber?: string;
+  leadTimeDays?: number;
+};
+
+/**
+ * The merchant's request to transfer a cart. The connector reads the cart, and the request only overrides how its
+ * lines, shipping and tax are described. Amounts always come from the cart.
+ */
+export type CartTransferRequest = {
+  cartId: string;
+  shippingDescription?: string;
+  taxDescription?: string;
+  lineItems?: CartTransferLineRequest[];
+  customLineItems?: CartTransferLineRequest[];
+};
+
+/**
+ * One line of the cart the connector sends to the gateway. Amounts are net.
+ */
+export type CartTransferLine = {
+  /**
+   * The cart id without dashes and the line's number, unique within the transfer. It comes back on the purchase order
+   * line.
+   */
+  externalLineId: string;
+  sku: string;
+  quantity: number;
+  /**
+   * The net price of one unit after every discount.
+   */
+  unitPrice: number;
+  description: string;
+  /**
+   * The locale the description is in, such as `en-US`.
+   */
+  language: string;
+  unitOfMeasure: string;
+  classification?: string;
+  classificationScheme?: string;
+  manufacturerName?: string;
+  manufacturerPartNumber?: string;
+  leadTimeDays?: number;
   imageUrl?: string;
 };
 
+/**
+ * The cart the connector sends to the gateway, built from the commercetools cart. The lines, net shipping and tax add
+ * up to `total`, the gross total of the cart, within the rounding of the unit prices.
+ */
 export type CartTransfer = {
+  cartId: string;
   currency: string;
-  lines: CartLine[];
+  total: number;
   shipping?: number;
+  shippingDescription?: string;
   tax?: number;
+  taxDescription?: string;
+  lines: CartTransferLine[];
 };
 
 export type PurchaseOrderLine = {
@@ -91,7 +143,7 @@ export type PurchaseOrderLine = {
   quantity: number;
   sku?: string;
   /**
-   * The `lineId` of the transferred cart line, when the e-procurement system kept it.
+   * The `externalLineId` of the transferred cart line, when the e-procurement system kept it.
    */
   lineId?: string;
   unitPrice?: number;

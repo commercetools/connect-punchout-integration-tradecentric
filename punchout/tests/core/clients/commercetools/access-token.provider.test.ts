@@ -1,5 +1,5 @@
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { AUTH_URL, CLIENT_ID, CLIENT_SECRET, tokenEndpoint } from '@tests/helpers/commercetools.mock.js';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
@@ -93,7 +93,7 @@ describe('AccessTokenProvider', () => {
     expect(second).toBe('token-2');
   });
 
-  test('it should fail as a bad gateway without repeating the credentials', async () => {
+  test("it should keep the auth server's status without repeating the credentials", async () => {
     // Arrange
     server.use(
       http.post(`${AUTH_URL}/oauth/token`, () => HttpResponse.json({ error: 'invalid_client' }, { status: 401 })),
@@ -103,7 +103,7 @@ describe('AccessTokenProvider', () => {
     const act = provider().getToken();
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, httpStatus: 401 });
     await expect(provider().getToken()).rejects.not.toThrow(new RegExp(CLIENT_SECRET));
   });
 });

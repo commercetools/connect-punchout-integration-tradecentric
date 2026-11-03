@@ -1,4 +1,5 @@
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { readCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { ErrorGeneral } from '@core/libs/errors/app.error.js';
 
 export type AccessTokenProviderOptions = {
   authUrl: string;
@@ -23,18 +24,21 @@ const EXPIRY_MARGIN_MS = 60_000;
 export class AccessTokenProvider {
   private token: { value: string; expiresAt: number } | undefined;
   private readonly now: () => number;
+  private readonly options: AccessTokenProviderOptions;
 
   /**
    * @param options the API client's credentials and where to exchange them.
    */
-  constructor(private readonly options: AccessTokenProviderOptions) {
+  constructor(options: AccessTokenProviderOptions) {
+    this.options = options;
     this.now = options.now ?? Date.now;
   }
 
   /**
    * A valid access token, from the cache or from the auth server.
    *
-   * @throws ErrorBadGateway when the auth server refuses or cannot be reached.
+   * @throws CommercetoolsApiError with the auth server's code, message and status when it refuses the credentials.
+   * @throws ErrorGeneral when the auth server cannot be reached.
    */
   async getToken(): Promise<string> {
     if (this.token && this.now() < this.token.expiresAt - EXPIRY_MARGIN_MS) {
@@ -67,13 +71,11 @@ export class AccessTokenProvider {
       },
       body,
     }).catch((cause: unknown) => {
-      throw new ErrorBadGateway('The commercetools auth server could not be reached', { cause });
+      throw new ErrorGeneral('The commercetools auth server could not be reached', { cause });
     });
 
     if (!response.ok) {
-      throw new ErrorBadGateway('The commercetools auth server refused the credentials', {
-        privateFields: { status: response.status },
-      });
+      throw await readCommercetoolsApiError(response);
     }
 
     const json = (await response.json()) as { access_token: string; expires_in: number };

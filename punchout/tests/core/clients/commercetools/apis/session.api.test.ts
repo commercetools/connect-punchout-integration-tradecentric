@@ -1,6 +1,7 @@
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
 import { DefaultSessionApi } from '@core/clients/commercetools/apis/session.api.js';
-import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { ErrorNotFound } from '@core/libs/errors/app.error.js';
 import {
   AUTH_URL,
   aSession,
@@ -57,6 +58,46 @@ describe('DefaultSessionApi.create', () => {
   });
 });
 
+describe('DefaultSessionApi.update', () => {
+  test('it should post the update actions to the session and answer the updated session', async () => {
+    // Arrange
+    const requests: Request[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${SESSIONS}/ses-1`, async ({ request }) => {
+        requests.push(request.clone());
+
+        return HttpResponse.json(aSession({ activeCart: { cartRef: { id: 'cart-1' } } }));
+      }),
+    );
+    const actions = [
+      { action: 'setCart' as const, cartRef: { id: 'cart-1' } },
+      { action: 'setMetadata' as const, metadata: { transfer: { cartId: 'cart-1' } } },
+    ];
+
+    // Act
+    const session = await sessionApi().update('ses-1', actions);
+
+    // Assert
+    expect(session.activeCart).toEqual({ cartRef: { id: 'cart-1' } });
+    expect(await (requests[0] as Request).json()).toEqual({ actions });
+  });
+
+  test('it should fail as not found for an unknown session', async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${SESSIONS}/ses-404`, () => HttpResponse.json({ message: 'not found' }, { status: 404 })),
+    );
+
+    // Act
+    const act = sessionApi().update('ses-404', [{ action: 'setMetadata', metadata: {} }]);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorNotFound);
+  });
+});
+
 describe('DefaultSessionApi.get', () => {
   test('it should answer the session', async () => {
     // Arrange
@@ -104,7 +145,7 @@ describe('DefaultSessionApi.get', () => {
     expect(session).toEqual(aSession());
   });
 
-  test('it should fail as a bad gateway when the Session API fails', async () => {
+  test("it should keep the Session API's error when it fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -115,7 +156,11 @@ describe('DefaultSessionApi.get', () => {
     const act = sessionApi().get('ses-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
-    await expect(sessionApi().get('ses-1')).rejects.toMatchObject({ privateFields: { status: 503 } });
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 503,
+      message: 'boom',
+    });
   });
 });

@@ -99,17 +99,17 @@ export const aPunchOut2GoSetupRequest = () => ({
     mode: 'test',
     body: {
       data: {
-        User: 'david.sanchez',
-        UserEmail: 'david.sanchez@commercetools.com',
-        UserPrintableName: 'David Sanchez',
+        User: 'jane.doe',
+        UserEmail: 'jane.doe@example.com',
+        UserPrintableName: 'Jane Doe',
         UserFirstName: '',
         UserLastName: '',
       },
       contact: {
         data: [],
-        email: 'david.sanchez@commercetools.com',
-        name: 'David Sanchez',
-        unique: 'david.sanchez',
+        email: 'jane.doe@example.com',
+        name: 'Jane Doe',
+        unique: 'jane.doe',
       },
       buyercookie: 'Zc6ae8af61d5eae',
       postform:
@@ -119,7 +119,7 @@ export const aPunchOut2GoSetupRequest = () => ({
           address_name: 'Main Office',
           shipping_id: 'Main',
           shipping_business: '',
-          shipping_to: 'David Sanchez',
+          shipping_to: 'Jane Doe',
           shipping_street: '8401 Mayland Dr #5889',
           shipping_city: 'Richmond',
           shipping_state: 'VA',

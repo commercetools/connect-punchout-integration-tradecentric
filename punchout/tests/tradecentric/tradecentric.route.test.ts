@@ -116,7 +116,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
       expect.objectContaining({
         operation: 'create',
         externalSessionId: 'je6ae8af6217ffc',
-        buyer: { email: 'david.sanchez@commercetools.com', name: 'David Sanchez', uniqueId: 'david.sanchez' },
+        buyer: { email: 'jane.doe@example.com', name: 'Jane Doe', uniqueId: 'jane.doe' },
       }),
     );
   });

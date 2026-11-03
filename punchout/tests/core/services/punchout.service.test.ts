@@ -1,19 +1,27 @@
 import type { Cart } from '@commercetools/platform-sdk';
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
+import { loadCoreConfig } from '@core/config/config.js';
 import {
+  ErrorBadGateway,
   ErrorInvalidInput,
   ErrorInvalidOperation,
   ErrorNotFound,
   ErrorPunchoutRefused,
 } from '@core/libs/errors/app.error.js';
 import type { PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
-import { aCart, aCustomLineItem, aLineItem } from '@tests/helpers/cart.fixtures.js';
+import { aCart, aCustomLineItem, aLineItem, anOrder, usd } from '@tests/helpers/cart.fixtures.js';
 import { aSession } from '@tests/helpers/commercetools.mock.js';
+import { testConfig, testEnvironment } from '@tests/helpers/config.helper.js';
+import { aCorePurchaseOrder, aPurchaseOrderLine, ORIGINAL_CART_ID } from '@tests/helpers/purchase-order.fixtures.js';
 import {
   aPunchoutService,
   fakeCartApi,
   fakeCustomerApi,
   fakeLogger,
+  fakeMerchantClient,
+  fakeOrderApi,
+  fakeProductApi,
   fakePunchoutGatewayService,
   fakeSessionApi,
 } from '@tests/helpers/server.helper.js';
@@ -381,5 +389,530 @@ describe('PunchoutService.createCartTransfer', () => {
       expect.anything(),
       expect.objectContaining({ lines: [expect.objectContaining({ description: 'Hook', language: 'en-US' })] }),
     );
+  });
+});
+
+describe('PunchoutService.createPurchaseOrder', () => {
+  const NEW_CART_ID = 'b2c3d4e5-f6a7-4811-9900-bbccddeeff00';
+
+  /**
+   * The commercetools APIs and the merchant client of a purchase order that goes through: the original cart exists,
+   * the new cart is created as `NEW_CART_ID` and the order is created from it.
+   */
+  const purchaseOrderSetup = (
+    options: { newListPriceCents?: number; originalCustomFields?: Record<string, unknown> } = {},
+  ) => {
+    const originalCart = aCart({
+      businessUnit: { typeId: 'business-unit', key: 'buyer-corp' },
+      store: { typeId: 'store', key: 'b2b-us' },
+      country: 'US',
+      custom: options.originalCustomFields
+        ? { type: { typeId: 'type', id: 'cart-type' }, fields: options.originalCustomFields }
+        : undefined,
+    });
+    const newCart = aCart({
+      id: NEW_CART_ID,
+      version: 1,
+      lineItems: [
+        aLineItem({
+          id: 'new-li-1',
+          key: 'line-1',
+          price: { id: 'price-1', value: usd(options.newListPriceCents ?? 10000) },
+        }),
+      ],
+      purchaseOrderNumber: 'PO-123',
+    });
+
+    const cartApi = fakeCartApi();
+    vi.mocked(cartApi.get).mockImplementation(async (id) => {
+      if (id === originalCart.id) {
+        return originalCart;
+      }
+
+      if (id === NEW_CART_ID) {
+        return { ...newCart, version: 3 };
+      }
+
+      throw new ErrorNotFound('cart', id);
+    });
+    vi.mocked(cartApi.create).mockResolvedValue(newCart);
+    vi.mocked(cartApi.update).mockImplementation(async (cart) => ({ ...newCart, version: cart.version + 1 }));
+
+    const orderApi = fakeOrderApi();
+    vi.mocked(orderApi.createFromCart).mockResolvedValue(anOrder({ id: 'order-1' }));
+
+    const productApi = fakeProductApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue({});
+    const logger = fakeLogger();
+
+    return { originalCart, newCart, cartApi, orderApi, productApi, merchantClient, logger };
+  };
+
+  /**
+   * A PunchOut service on the setup's fakes, with the test configuration unless given.
+   */
+  const servicePurchaseOrder = (setup: ReturnType<typeof purchaseOrderSetup>, config = testConfig()) =>
+    aPunchoutService({
+      config,
+      cartApi: setup.cartApi,
+      orderApi: setup.orderApi,
+      productApi: setup.productApi,
+      merchantClient: setup.merchantClient,
+      logger: setup.logger,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-30T10:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('it should answer the order an earlier delivery of the same purchase order created, and do nothing else', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.findByPurchaseOrderNumber).mockResolvedValue(
+      anOrder({ id: 'order-0', orderNumber: 'SO-0', purchaseOrderNumber: 'PO-123' }),
+    );
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'SO-0' });
+    expect(setup.orderApi.findByPurchaseOrderNumber).toHaveBeenCalledWith('PO-123');
+    expect(setup.cartApi.get).not.toHaveBeenCalled();
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
+    expect(setup.merchantClient.post).not.toHaveBeenCalled();
+  });
+
+  test('it should answer the id of the earlier order when it has no order number', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.findByPurchaseOrderNumber).mockResolvedValue(anOrder({ id: 'order-0' }));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-0' });
+  });
+
+  test('it should build a new cart from the purchase order, in the context of the original cart', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(setup.cartApi.get).toHaveBeenCalledWith(ORIGINAL_CART_ID);
+    expect(setup.cartApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currency: 'USD',
+        customerId: 'cus-1',
+        businessUnit: { typeId: 'business-unit', key: 'buyer-corp' },
+        store: { typeId: 'store', key: 'b2b-us' },
+        purchaseOrderNumber: 'PO-123',
+        lineItems: [{ key: 'line-1', sku: 'SKU-1', quantity: 1 }],
+      }),
+    );
+  });
+
+  test('it should create the order from the cart as it is after the order hook, and answer its id', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith(
+      expect.objectContaining({ id: NEW_CART_ID, version: 3 }),
+      undefined,
+    );
+    expect(answer).toEqual({ orderId: 'order-1' });
+    expect(setup.cartApi.delete).not.toHaveBeenCalled();
+  });
+
+  test('it should set the purchase order price on the lines commercetools priced differently', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = aCorePurchaseOrder({ lines: [aPurchaseOrderLine({ unitPrice: 92.5 })] });
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    expect(setup.cartApi.update).toHaveBeenCalledWith({ id: NEW_CART_ID, version: 1 }, [
+      { action: 'setLineItemPrice', lineItemId: 'new-li-1', externalPrice: usd(9250) },
+    ]);
+  });
+
+  test('it should not update the cart when every price is the purchase order price', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(setup.cartApi.update).not.toHaveBeenCalled();
+  });
+
+  test('it should call the order hook with the new cart and the purchase order, and use its order number', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockResolvedValue({ orderNumber: 'SO-2026-004512' });
+    vi.mocked(setup.orderApi.createFromCart).mockResolvedValue(anOrder({ orderNumber: 'SO-2026-004512' }));
+    const order = aCorePurchaseOrder();
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    expect(setup.merchantClient.post).toHaveBeenCalledWith('https://shop.test/api/punchout/purchase-orders', {
+      cartId: NEW_CART_ID,
+      purchaseOrder: order,
+    });
+    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith(
+      expect.objectContaining({ id: NEW_CART_ID }),
+      'SO-2026-004512',
+    );
+    expect(answer).toEqual({ orderId: 'SO-2026-004512' });
+  });
+
+  test('it should create the order without calling the merchant when the order hook is off', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const { MERCHANT_ORDER_URL: _orderUrl, ...environment } = testEnvironment();
+
+    // Act
+    const answer = await servicePurchaseOrder(setup, loadCoreConfig(environment)).createPurchaseOrder(
+      aCorePurchaseOrder(),
+    );
+
+    // Assert
+    expect(setup.merchantClient.post).not.toHaveBeenCalled();
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should refuse with the merchant message and delete the new cart when the order hook refuses', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(new ErrorInvalidInput('SKU-1 is discontinued'));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ constructor: ErrorInvalidInput, message: 'SKU-1 is discontinued' });
+    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID, version: 3 }));
+  });
+
+  test('it should fail as a bad gateway and delete the new cart when the order hook fails', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(new ErrorBadGateway('The merchant failed'));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
+  });
+
+  test('it should fail as a bad gateway when the order hook answers an order number that is not a text', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockResolvedValue({ orderNumber: 4512 });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
+  });
+
+  test('it should delete the new cart when commercetools refuses to create the order', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, code: 'OutOfStock' });
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
+  });
+
+  test('it should delete the new cart when the external prices cannot be set', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.cartApi.update).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'No line item', errors: [{ code: 'InvalidOperation' }] },
+      }),
+    );
+    const order = aCorePurchaseOrder({ lines: [aPurchaseOrderLine({ unitPrice: 92.5 })] });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(CommercetoolsApiError);
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
+  });
+
+  test('it should keep the original failure and log a warning when the new cart cannot be deleted', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+    vi.mocked(setup.cartApi.delete).mockRejectedValue(
+      new CommercetoolsApiError({ statusCode: 500, body: { message: 'The commercetools Cart API failed' } }),
+    );
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
+    expect(setup.logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ cartId: NEW_CART_ID }),
+      expect.stringContaining('could not be deleted'),
+    );
+  });
+
+  test('it should keep the original failure without a warning when the new cart no longer exists', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.orderApi.createFromCart).mockRejectedValue(
+      new CommercetoolsApiError({
+        statusCode: 400,
+        body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
+      }),
+    );
+    const readCart = vi.mocked(setup.cartApi.get).getMockImplementation();
+    let newCartReads = 0;
+    vi.mocked(setup.cartApi.get).mockImplementation(async (id) => {
+      if (id === NEW_CART_ID) {
+        newCartReads += 1;
+      }
+
+      if (newCartReads > 1) {
+        throw new ErrorNotFound('cart', id);
+      }
+
+      return readCart ? readCart(id) : aCart({ id });
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
+    expect(setup.cartApi.delete).not.toHaveBeenCalled();
+    expect(setup.logger.warn).not.toHaveBeenCalled();
+  });
+
+  test('it should refuse a purchase order whose lines carry no line id of a transferred cart', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine({ lineId: undefined }), aPurchaseOrderLine({ lineId: 'merchant-line-7' })],
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should accept lines without a line id when another line carries one', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: 'SKU-2', lineId: undefined })],
+    });
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should refuse a purchase order whose lines come from different carts', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineId: '0f8fad5bd9cb469fa16570867728950e-1' })],
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringContaining('different carts'),
+    });
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should refuse a purchase order whose original cart no longer exists', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.cartApi.get).mockRejectedValue(new ErrorNotFound('cart', ORIGINAL_CART_ID));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should refuse a purchase order whose original cart is older than the configured days and whose price changed', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    vi.setSystemTime(new Date('2026-12-27T10:00:01.000Z'));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringMatching(/60 days.*SKU-1/),
+    });
+    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
+    expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
+  });
+
+  test('it should accept a purchase order whose original cart is older than the configured days when no price changed', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.setSystemTime(new Date('2026-12-27T10:00:01.000Z'));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should accept a changed price while the original cart is not older than the configured days', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    vi.setSystemTime(new Date('2026-12-27T10:00:00.000Z'));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+
+    // Act
+    const act = servicePurchaseOrder(setup, testConfig({ PURCHASE_ORDER_MAX_CART_AGE_DAYS: '3' })).createPurchaseOrder(
+      aCorePurchaseOrder(),
+    );
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+  });
+
+  test('it should take the cart age from the purchaseOrderMaxAgeDays custom field of the original cart over the default', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({
+      newListPriceCents: 12000,
+      originalCustomFields: { purchaseOrderMaxAgeDays: 3 },
+    });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+  });
+
+  test('it should use the default days when the custom field of the original cart is not valid', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup({
+      newListPriceCents: 12000,
+      originalCustomFields: { purchaseOrderMaxAgeDays: 0 },
+    });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+
+    // Act
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+  });
+
+  test('it should refuse a purchase order naming a SKU that is not a published product', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.productApi.findPublishedSkus).mockResolvedValue(['SKU-1']);
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: 'SKU-404' })],
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringContaining('SKU-404'),
+    });
+    expect(setup.productApi.findPublishedSkus).toHaveBeenCalledWith(['SKU-1', 'SKU-404']);
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should refuse a purchase order with a line without a SKU', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = aCorePurchaseOrder({
+      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: undefined })],
+    });
+
+    // Act
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringContaining('2'),
+    });
+    expect(setup.cartApi.create).not.toHaveBeenCalled();
   });
 });

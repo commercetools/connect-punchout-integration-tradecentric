@@ -1,11 +1,12 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
-import { aCart } from '@tests/helpers/cart.fixtures.js';
+import { aCart, usd } from '@tests/helpers/cart.fixtures.js';
 import {
   AUTH_URL,
   CLIENT_ID,
   CLIENT_SECRET,
+  commercetoolsError,
   PROJECT_KEY,
   SESSION_URL,
   tokenEndpoint,
@@ -99,5 +100,147 @@ describe('DefaultCartApi.get', () => {
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
+  });
+});
+
+describe('DefaultCartApi.create', () => {
+  test('it should post the draft and answer the new cart', async () => {
+    // Arrange
+    const bodies: unknown[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.post(CARTS, async ({ request }) => {
+        bodies.push(await request.json());
+
+        return HttpResponse.json(aCart({ id: 'cart-2' }), { status: 201 });
+      }),
+    );
+
+    // Act
+    const cart = await cartApi().create({ currency: 'USD', lineItems: [{ sku: 'SKU-1', quantity: 2 }] });
+
+    // Assert
+    expect(cart.id).toBe('cart-2');
+    expect(bodies).toEqual([{ currency: 'USD', lineItems: [{ sku: 'SKU-1', quantity: 2 }] }]);
+  });
+
+  test("it should keep commercetools' error when commercetools refuses the draft", async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.post(CARTS, () => commercetoolsError(400, 'InvalidOperation', "The country 'XX' is not supported")),
+    );
+
+    // Act
+    const act = cartApi().create({ currency: 'USD' });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'InvalidOperation',
+      httpStatus: 400,
+      message: "The country 'XX' is not supported",
+    });
+  });
+
+  test("it should keep commercetools' error when commercetools fails", async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.post(CARTS, () => HttpResponse.json({ message: 'boom' }, { status: 500 })),
+    );
+
+    // Act
+    const act = cartApi().create({ currency: 'USD' });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 500,
+      message: 'boom',
+    });
+  });
+});
+
+describe('DefaultCartApi.update', () => {
+  test('it should post the actions at the version and answer the updated cart', async () => {
+    // Arrange
+    const bodies: unknown[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${CARTS}/cart-2`, async ({ request }) => {
+        bodies.push(await request.json());
+
+        return HttpResponse.json(aCart({ id: 'cart-2', version: 4 }));
+      }),
+    );
+    const actions = [{ action: 'setLineItemPrice' as const, lineItemId: 'li-1', externalPrice: usd(9000) }];
+
+    // Act
+    const cart = await cartApi().update({ id: 'cart-2', version: 3 }, actions);
+
+    // Assert
+    expect(cart.version).toBe(4);
+    expect(bodies).toEqual([{ version: 3, actions }]);
+  });
+
+  test("it should keep commercetools' error when commercetools refuses the actions", async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${CARTS}/cart-2`, () => commercetoolsError(400, 'InvalidOperation', 'No line item li-9')),
+    );
+
+    // Act
+    const act = cartApi().update({ id: 'cart-2', version: 3 }, []);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'InvalidOperation',
+      httpStatus: 400,
+      message: 'No line item li-9',
+    });
+  });
+});
+
+describe('DefaultCartApi.delete', () => {
+  test('it should delete the cart at its version', async () => {
+    // Arrange
+    const versions: (string | null)[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.delete(`${CARTS}/cart-2`, ({ request }) => {
+        versions.push(new URL(request.url).searchParams.get('version'));
+
+        return HttpResponse.json(aCart({ id: 'cart-2' }));
+      }),
+    );
+
+    // Act
+    await cartApi().delete({ id: 'cart-2', version: 5 });
+
+    // Assert
+    expect(versions).toEqual(['5']);
+  });
+
+  test("it should keep commercetools' error when commercetools fails", async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.delete(`${CARTS}/cart-2`, () => HttpResponse.json({ message: 'boom' }, { status: 500 })),
+    );
+
+    // Act
+    const act = cartApi().delete({ id: 'cart-2', version: 5 });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'General',
+      httpStatus: 500,
+      message: 'boom',
+    });
   });
 });

@@ -5,15 +5,22 @@ import type { MerchantClient } from '@core/clients/merchant.client.js';
 import type { CoreConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
 import {
+  ErrorBadGateway,
   ErrorInvalidInput,
   ErrorInvalidOperation,
   ErrorNotFound,
-  ErrorNotImplemented,
   ErrorPunchoutRefused,
 } from '@core/libs/errors/app.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { convertCartTransfer } from '@core/services/converters/cart-transfer.converter.js';
+import { convertExternalLineIdToCartLine } from '@core/services/converters/external-line-id.converter.js';
+import {
+  convertExternalPriceActions,
+  convertPurchaseOrderCartDraft,
+  findChangedPriceSkus,
+} from '@core/services/converters/purchase-order.converter.js';
 import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
+import { readPurchaseOrderMaxAgeDays } from '@core/services/readers/purchase-order-max-age.reader.js';
 import type {
   CartTransfer,
   CartTransferLineRequest,
@@ -251,12 +258,261 @@ export class PunchoutService {
   }
 
   /**
-   * Step 3: hands an approved purchase order to the merchant and answers the merchant's order id.
+   * Step 3: turns an approved purchase order into an order and answers its order number, or its id when it has none.
+   * A purchase order delivered again answers the order the first delivery created. The purchase order must come from
+   * a transferred cart, and a cart older than its days passes only if the price of every product is the one it was
+   * transferred with. The purchase order wins over that cart: the connector builds a new cart from its lines, at its
+   * prices, and creates the order from it after the order hook, if any. The new cart is deleted when the order cannot be
+   * created.
+   *
+   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, names a SKU that is
+   * not a published product, or comes from a cart older than its days whose prices have changed.
+   * @throws ErrorInvalidInput with the merchant's message when the order hook refuses the order.
+   * @throws ErrorBadGateway when the order hook fails.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
-  async createPurchaseOrder(_order: PurchaseOrder): Promise<{ orderId: string }> {
-    throw new ErrorNotImplemented('purchase order');
+  async createPurchaseOrder(order: PurchaseOrder): Promise<{ orderId: string }> {
+    const { commercetoolsClient, logger } = this.dependencies;
+
+    const logContext = { poNumber: order.poNumber, externalId: order.externalId };
+    logger.info({ ...logContext, lines: order.lines.length }, 'Purchase order received');
+
+    const existingOrder = await commercetoolsClient.order.findByPurchaseOrderNumber(order.poNumber);
+
+    if (existingOrder) {
+      logger.info({ ...logContext, orderId: existingOrder.id }, 'Purchase order already ordered');
+
+      return { orderId: existingOrder.orderNumber ?? existingOrder.id };
+    }
+
+    const originalCart = await this.readOriginalCart(order);
+    await this.checkPurchaseOrderSkus(order);
+
+    const cart = await commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart));
+    logger.info({ ...logContext, cartId: cart.id, originalCartId: originalCart.id }, 'Purchase order cart created');
+
+    try {
+      this.checkStalePrices(originalCart, cart, order);
+      await this.setPurchaseOrderPrices(cart, order);
+
+      const orderNumber = await this.callOrderHook(cart.id, order);
+      const cartToOrder = await this.readPurchaseOrderCart(cart.id);
+      const createdOrder = await commercetoolsClient.order.createFromCart(
+        { id: cartToOrder.id, version: cartToOrder.version },
+        orderNumber,
+      );
+
+      logger.info({ ...logContext, cartId: cart.id, orderId: createdOrder.id }, 'Purchase order ordered');
+
+      return { orderId: createdOrder.orderNumber ?? createdOrder.id };
+    } catch (error: unknown) {
+      await this.deletePurchaseOrderCart(cart.id);
+
+      throw error;
+    }
+  }
+
+  /**
+   * The cart the purchase order comes from, found by the external line ids its lines carry.
+   *
+   * @throws ErrorInvalidOperation when no line carries the line id of a transferred cart, the lines come from
+   * different carts, or the cart no longer exists.
+   */
+  private async readOriginalCart(order: PurchaseOrder): Promise<Cart> {
+    const { commercetoolsClient } = this.dependencies;
+
+    const cartIds = findOriginalCartIds(order);
+
+    if (cartIds.length === 0) {
+      throw new ErrorInvalidOperation(
+        'The purchase order does not come from a transferred cart, as none of its lines carries a line id of one',
+      );
+    }
+
+    if (cartIds.length > 1) {
+      throw new ErrorInvalidOperation('The purchase order lines come from different carts');
+    }
+
+    const [cartId = ''] = cartIds;
+    const cart = await commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
+      if (cause instanceof ErrorNotFound) {
+        throw new ErrorInvalidOperation(`The cart '${cartId}' the purchase order comes from no longer exists`, {
+          cause,
+        });
+      }
+
+      throw cause;
+    });
+
+    return cart;
+  }
+
+  /**
+   * Refuses a purchase order whose original cart is older than its days, when the price of any product has changed
+   * since. The days are the cart's custom field `purchaseOrderMaxAgeDays`, else the configured default. A cart that is
+   * not older, or whose prices are the same, passes.
+   *
+   * @throws ErrorInvalidOperation naming the SKUs whose price has changed.
+   */
+  private checkStalePrices(originalCart: Cart, cart: Cart, order: PurchaseOrder): void {
+    const { config } = this.dependencies;
+
+    const maxAgeDays = readPurchaseOrderMaxAgeDays(originalCart) ?? config.purchaseOrderMaxCartAgeDays;
+
+    if (Date.now() - Date.parse(originalCart.createdAt) <= maxAgeDays * MS_PER_DAY) {
+      return;
+    }
+
+    const changedSkus = findChangedPriceSkus(originalCart, cart, order);
+
+    if (changedSkus.length > 0) {
+      throw new ErrorInvalidOperation(
+        `The cart '${originalCart.id}' the purchase order comes from was created more than ${maxAgeDays} days ago and the price of these SKUs has changed since: ${changedSkus.join(', ')}`,
+      );
+    }
+  }
+
+  /**
+   * Checks that every line of the purchase order names the SKU of a published product.
+   *
+   * @throws ErrorInvalidOperation naming the lines without a SKU, or the SKUs no published product has.
+   */
+  private async checkPurchaseOrderSkus(order: PurchaseOrder): Promise<void> {
+    const linesWithoutSku = order.lines.filter((line) => !line.sku).map((line) => line.lineNumber);
+
+    if (linesWithoutSku.length > 0) {
+      throw new ErrorInvalidOperation(`These purchase order lines have no SKU: ${linesWithoutSku.join(', ')}`);
+    }
+
+    const skus = [...new Set(order.lines.map((line) => line.sku ?? ''))];
+    const publishedSkus = await this.dependencies.commercetoolsClient.product.findPublishedSkus(skus);
+    const unknownSkus = skus.filter((sku) => !publishedSkus.includes(sku));
+
+    if (unknownSkus.length > 0) {
+      throw new ErrorInvalidOperation(
+        `These purchase order SKUs are not published products: ${unknownSkus.join(', ')}`,
+      );
+    }
+  }
+
+  /**
+   * Gives every line item of the new cart the unit price of its purchase order line, as an external price, where
+   * commercetools priced it differently.
+   */
+  private async setPurchaseOrderPrices(cart: Cart, order: PurchaseOrder): Promise<void> {
+    const { commercetoolsClient, logger } = this.dependencies;
+
+    const actions = convertExternalPriceActions(cart, order);
+
+    if (actions.length === 0) {
+      return;
+    }
+
+    await commercetoolsClient.cart.update({ id: cart.id, version: cart.version }, actions);
+
+    logger.info({ poNumber: order.poNumber, cartId: cart.id, lines: actions.length }, 'Purchase order prices set');
+  }
+
+  /**
+   * Calls the order hook, when it is configured, and answers the order number the merchant gives, if any.
+   *
+   * @throws ErrorInvalidInput with the merchant's message when the merchant refuses the order.
+   * @throws ErrorBadGateway when the merchant fails, or answers an order number that is not a text.
+   */
+  private async callOrderHook(cartId: string, order: PurchaseOrder): Promise<string | undefined> {
+    const { config, merchantClient, logger } = this.dependencies;
+
+    if (!config.merchantOrderUrl) {
+      return undefined;
+    }
+
+    const answer = await merchantClient.post<unknown>(config.merchantOrderUrl, { cartId, purchaseOrder: order });
+    const orderNumber = readOrderNumber(answer);
+
+    logger.info({ poNumber: order.poNumber, cartId, orderNumber }, 'Order hook accepted the purchase order');
+
+    return orderNumber;
+  }
+
+  /**
+   * The new cart as it is now, with any change the merchant made in the order hook.
+   *
+   * @throws ErrorInvalidOperation when the cart no longer exists.
+   */
+  private async readPurchaseOrderCart(cartId: string): Promise<Cart> {
+    return this.dependencies.commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
+      if (cause instanceof ErrorNotFound) {
+        throw new ErrorInvalidOperation(`The cart '${cartId}' built from the purchase order no longer exists`, {
+          cause,
+        });
+      }
+
+      throw cause;
+    });
+  }
+
+  /**
+   * Deletes the new cart of a purchase order that did not become an order. A cart that no longer exists needs nothing.
+   * A failure is logged and not thrown, so the caller answers the failure that stopped the order.
+   */
+  private async deletePurchaseOrderCart(cartId: string): Promise<void> {
+    const { commercetoolsClient, logger } = this.dependencies;
+
+    try {
+      const cart = await commercetoolsClient.cart.get(cartId);
+
+      if (cart.cartState === 'Active') {
+        await commercetoolsClient.cart.delete({ id: cart.id, version: cart.version });
+      }
+    } catch (cause: unknown) {
+      if (cause instanceof ErrorNotFound) {
+        return;
+      }
+
+      logger.warn({ cartId, cause }, 'The cart built from the purchase order could not be deleted');
+    }
   }
 }
+
+/**
+ * Milliseconds in a day.
+ */
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * The ids of the carts the purchase order lines come from, read from their external line ids. Lines without one, or
+ * with an id the connector did not build, are left out.
+ */
+const findOriginalCartIds = (order: PurchaseOrder): string[] => {
+  const cartIds = order.lines.map((line) =>
+    line.lineId ? convertExternalLineIdToCartLine(line.lineId)?.cartId : undefined,
+  );
+
+  return [...new Set(cartIds.filter((cartId) => cartId !== undefined))];
+};
+
+/**
+ * The order number in the order hook's answer, if it gives one.
+ *
+ * @throws ErrorBadGateway when the order number is not a text.
+ */
+const readOrderNumber = (answer: unknown): string | undefined => {
+  if (typeof answer !== 'object' || answer === null || !('orderNumber' in answer)) {
+    return undefined;
+  }
+
+  const orderNumber = answer.orderNumber;
+
+  if (orderNumber === undefined || orderNumber === null || orderNumber === '') {
+    return undefined;
+  }
+
+  if (typeof orderNumber !== 'string') {
+    throw new ErrorBadGateway('The merchant answered an order number that is not a text');
+  }
+
+  return orderNumber;
+};
 
 /**
  * A cart transfer the gateway accepted, as the session's metadata keeps it.

@@ -20,7 +20,7 @@ flowchart LR
     R -- browses in punchout mode --> M
     M -- session, cart transfer --> C
     C -. hooks, optional .-> M
-    C -- sessions, customers, carts, orders --> CT
+    C -- sessions, customers, carts, products, orders --> CT
     M -- customers, carts --> CT
 ```
 
@@ -73,14 +73,15 @@ sequenceDiagram
     EP->>TC: Approved purchase order
     TC->>C: POST /tradecentric/purchase-orders
     C->>CT: Find an order with the same purchase order number
-    C->>CT: Find the customer and its business unit
-    C->>CT: Create the cart from the purchase order lines
+    C->>CT: Get the transferred cart and check its age
+    C->>CT: Check the SKUs and create a new cart from the purchase order
+    C->>CT: Set the purchase order prices that differ
     opt MERCHANT_ORDER_URL
         C->>M: Order hook
         M->>CT: Adjust the cart if needed
         M-->>C: Order number, or a refusal
     end
-    C->>CT: Create the order from the cart
+    C->>CT: Get the cart again and create the order from it
     C-->>TC: Order number, or the refusal
 ```
 
@@ -102,7 +103,17 @@ Every line carries an external line id built from the cart id and the line's num
 
 The goal is to turn the approved purchase order into an order. It arrives hours or days later, server to server, with nobody on the site. It does not always match the transferred cart either, because the buyer's company can change quantities, remove lines or merge carts before approving.
 
-The connector builds a cart from the purchase order for the buyer's customer and business unit, and creates the order from it. The order keeps TradeCentric's `po_order_id` as its `purchaseOrderNumber`. TradeCentric can deliver the same purchase order again when it retries, so the connector first looks for an order with that purchase order number. If it finds one, it answers with that order instead of creating a second one.
+TradeCentric can deliver the same purchase order again when it retries, so the connector first looks for an order whose `purchaseOrderNumber` is TradeCentric's `po_order_id`. If it finds one, it answers with that order, by its order number or else its id, and does nothing else.
+
+Otherwise the connector finds the cart the purchase order comes from. Every line of a transferred cart carried an external line id made of the cart id and the line's number, and the e-procurement system sends it back as `supplier_aux_id`. The connector reads the cart id from those ids and gets the cart from commercetools. It refuses the purchase order when no line carries such an id, when the lines point to different carts, or when the cart no longer exists. Lines without the id are fine as long as another line carries one, because the buyer's company may add lines of its own.
+
+A cart that is old, and whose prices changed, is also refused. The connector compares each line with the line of the transferred cart that its id points to, and counts the unit price of the product as changed when its price before tax and discounts is not the one the cart had, or is in another currency. Discounts and taxes are left out on purpose, so a promotion that ends or a different tax rate does not refuse a purchase order, but a new list price does. A cart is old when it was created more than 60 days ago, or more than the days of its custom field `purchaseOrderMaxAgeDays`, a whole number of at least 1 that a merchant can set on a cart when it creates it. A purchase order from an old cart whose prices have not changed is accepted, and so is any purchase order from a cart that is not old. The refusal names the SKUs whose price changed, and the connector deletes the cart it built. A merchant that needs a different rule can apply it in the [order hook](#order-hook), which receives the cart id and the lines.
+
+The original cart only proves that the purchase order comes from a punchout and gives the customer context. What the buyer's company approved is the purchase order, so its content wins. The connector checks that every line names the SKU of a published product, and creates a new cart in the purchase order's currency, with the customer, business unit, store, country and locale of the original cart. The cart ships to and bills the purchase order's addresses, or the original cart's when the purchase order has none, and keeps the original cart's shipping method if it had one. Its line items are the purchase order lines, by SKU and quantity, and its `purchaseOrderNumber` is the `po_order_id`. Wherever commercetools prices a line differently from the purchase order, the connector sets the purchase order's unit price on it as an external price, comparing net unit prices in the currency's smallest unit.
+
+The connector then calls the [order hook](#order-hook), if it is configured, reads the cart again with any change the merchant made, and creates the order from it, with the merchant's order number when the hook gave one. It answers TradeCentric with `{ "order_id": "…" }`, the order number or else the order id. If anything fails after the new cart exists and before the order does, the connector deletes the new cart, so a retry starts clean.
+
+A refusal reaches TradeCentric as `400 { "error": "…" }` with the reason, such as the SKUs that are not products, a failure of the merchant system as `502 { "error": "…" }`, and a commercetools error with commercetools' own status and message.
 
 ## Hooks
 
@@ -133,27 +144,41 @@ Called in step 1, after the connector has looked for the customer, at `MERCHANT_
 
 ### Order hook
 
-Called in step 3, after the connector has built the cart and before it creates the order, at `MERCHANT_ORDER_URL`. Use it to check prices, stock and your own rules, to adjust the cart, and to give the order your own number.
+Called in step 3 at `MERCHANT_ORDER_URL`, after the connector has built the new cart and set the purchase order's prices on it, and before it creates the order. Use it to check prices, stock and your own rules, to adjust the cart, and to give the order your own number.
 
 ```jsonc
 // Request
 {
-  "cartId": "…",
-  "purchaseOrder": { "poOrderId": "…", "lines": [ … ] }
+  "cartId": "…",            // the new cart, with purchaseOrderNumber set
+  "purchaseOrder": {
+    "externalId": "12345678",   // TradeCentric's order_request_id
+    "poNumber": "PO-123",       // TradeCentric's po_order_id
+    "orderDate": "2026-10-30",
+    "type": "new",
+    "currency": "USD",
+    "total": 142.09,
+    "shipTo": { "name": "Main Office", "streets": "…", "city": "…", "postalCode": "…", "country": "United States", "countryCode": "US" },
+    "lines": [
+      { "lineNumber": "1", "quantity": 3, "sku": "45L017", "lineId": "a1b2c3d4e5f647118899aabbccddeeff-1", "unitPrice": 41.15, "unitOfMeasure": "EA" }
+    ],
+    "extras": { … }
+  }
 }
 
 // Answer: orderNumber is optional
 { "orderNumber": "SO-2026-004512" }
 ```
 
-After the answer, the connector reads the cart again, with any change the merchant made, and creates the order with that `orderNumber`. It answers TradeCentric with the order number, or with the commercetools order id when the merchant gave none.
+A `4xx` answer with `{ "message": "…" }` refuses the purchase order, and the connector answers TradeCentric `400` with that message. A timeout or a `5xx` answer is answered `502`. In both cases the connector deletes the new cart.
+
+After a `200` answer, the connector reads the cart again, with any change the merchant made, and creates the order with that `orderNumber`. It answers TradeCentric with the order number, or with the commercetools order id when the merchant gave none.
 
 ## Endpoints
 
 | Called by | Endpoint | Purpose |
 |---|---|---|
 | TradeCentric | `POST /tradecentric/punchout-sessions` | Opens a session and answers `{ start_url }` |
-| TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }` |
+| TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }`, or `{ error }` with a `400` or `502` |
 | Merchant system | `GET /punchout-sessions/{id}` | Reads the session at the start URL |
 | Merchant system | `POST /punchout-sessions/{id}/cart-transfers` | Sends the buyer's cart back by its id and answers `{ redirectUrl }` |
 | Anyone | `GET /health` | Liveness |
@@ -262,12 +287,13 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_email`) |
 | `MERCHANT_BUYER_URL` | | Optional. The [buyer hook](#buyer-hook) |
 | `MERCHANT_ORDER_URL` | | Optional. The [order hook](#order-hook) |
+| `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart can still become an order through a purchase order without its prices being compared again, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. An older cart's purchase order is refused only when the price of a product has changed |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
 
-Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters. The connector refuses to start otherwise and names the variables at fault, never their values.
+Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `PURCHASE_ORDER_MAX_CART_AGE_DAYS` must be a whole number of at least 1. The connector refuses to start otherwise and names the variables at fault, never their values.
 
 ## Running locally
 

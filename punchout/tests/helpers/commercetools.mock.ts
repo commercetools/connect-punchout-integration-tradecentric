@@ -35,3 +35,9 @@ export const aSession = (overrides: Partial<Session> = {}): Session => ({
   metadata: {},
   ...overrides,
 });
+
+/**
+ * A commercetools error response with one error entry.
+ */
+export const commercetoolsError = (status: number, code: string, message: string) =>
+  HttpResponse.json({ statusCode: status, message, errors: [{ code, message }] }, { status });

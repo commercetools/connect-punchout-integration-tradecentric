@@ -51,7 +51,13 @@ export class TradeCentricService implements PunchoutGatewayService {
   }
 
   /**
-   * Hands TradeCentric's purchase order to core and answers the merchant's order id.
+   * Hands TradeCentric's purchase order to core and answers the order number, or the order id when it has none, as
+   * TradeCentric's `order_id`.
+   *
+   * @throws ErrorInvalidOperation or ErrorInvalidInput when core or the merchant refuses the purchase order, which the
+   * route answers as a 400 with TradeCentric's `{ error }`.
+   * @throws ErrorBadGateway when the merchant fails, which the route answers as a 502.
+   * @throws CommercetoolsApiError when commercetools answers an error, which the route answers with commercetools' status.
    */
   async createPurchaseOrder(request: PurchaseOrderDto): Promise<PurchaseOrderResponseDto> {
     const purchaseOrder = convertPurchaseOrder(request);

@@ -6,6 +6,7 @@ import type {
   ShippingInfo,
   TaxPortion,
 } from '@commercetools/platform-sdk';
+import { convertToExternalLineId } from '@core/services/converters/external-line-id.converter.js';
 import type { CartFieldValues, LineFieldValues } from '@core/services/readers/cart-fields.reader.js';
 import type {
   CartTransfer,
@@ -94,7 +95,7 @@ export const convertCartTransfer = (
 
   const lines = sources.map((source, index) =>
     convertCartTransferLine(source, {
-      externalLineId: `${cart.id.replaceAll('-', '')}-${index + 1}`,
+      externalLineId: convertToExternalLineId(cart.id, index + 1),
       unitPrice: toAmount(Math.max(0, Math.round((lineNetCents[index] ?? 0) / source.quantity))),
       cartLocale: cart.locale,
     }),

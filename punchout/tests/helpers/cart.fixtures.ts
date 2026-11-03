@@ -3,6 +3,7 @@ import type {
   CentPrecisionMoney,
   CustomLineItem,
   LineItem,
+  Order,
   ShippingInfo,
   TaxedPrice,
 } from '@commercetools/platform-sdk';
@@ -119,3 +120,23 @@ export const aCart = (overrides: Partial<Cart> = {}): Cart => {
     ...overrides,
   };
 };
+
+/**
+ * An open order with the given fields, created from a cart of one line item.
+ */
+export const anOrder = (overrides: Partial<Order> = {}): Order => ({
+  id: 'order-1',
+  version: 1,
+  lineItems: [aLineItem()],
+  customLineItems: [],
+  totalPrice: usd(10000),
+  shippingMode: 'Single',
+  shipping: [],
+  refusedGifts: [],
+  origin: 'Merchant',
+  orderState: 'Open',
+  syncInfo: [],
+  createdAt: '2026-10-30T10:00:00.000Z',
+  lastModifiedAt: '2026-10-30T10:00:00.000Z',
+  ...overrides,
+});

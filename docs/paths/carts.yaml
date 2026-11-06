@@ -1,0 +1,63 @@
+post:
+  tags: [Merchant API]
+  operationId: createPunchoutCart
+  summary: Transfer the buyer's cart
+  description: |
+    The merchant calls it when the requisitioner presses *Transfer cart* instead of checking out. The
+    connector reads the cart from commercetools, builds the return cart from it, sends it to TradeCentric, where
+    it becomes a requisition for the buyer's company to approve, and answers the URL to redirect the browser to.
+
+    Every amount comes from the cart and none from the merchant, so what reaches the e-procurement system is what
+    commercetools priced. A unit price is the net price of its line after the line's own discounts, rounded to whole
+    cents. The total is what the lines, the shipping and the tax add up to, so the cart is consistent with itself. It
+    can differ by a few cents from the cart's total in commercetools, because a line total does not always divide
+    into whole cents. A discount on the whole cart sits in no line, so the transfer leaves it out and the connector
+    logs a warning.
+
+    The merchant can describe the cart in its own words. Each attribute of the body that describes the cart
+    states under **Default** where the connector reads it when the merchant does not send it.
+
+    A session transfers one cart, once. TradeCentric receives the cart first and the connector freezes it
+    afterwards, so nobody changes it. Sending a cart again, or another one, is refused with `InvalidOperation`.
+  security:
+    - merchantKey: []
+  parameters:
+    - $ref: '../parameters/session-id.yaml'
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../schemas/cart/cart.yaml'
+        example:
+          id: a1b2c3d4-e5f6-4711-8899-aabbccddeeff
+          lineItems:
+            - id: 6a1c5f0e-6a38-4b1b-9a39-2d4c5a0b9f11
+              leadTimeDays: 3
+              product:
+                classification: '56101720'
+  responses:
+    '200':
+      description: TradeCentric accepted the cart.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/cart/cart-response.yaml'
+          example:
+            redirectUrl: https://connect.tradecentric.com/gateway/link/api/id/fV6ae1e2e82fa51
+    '400':
+      description: |
+        `InvalidInput` when the body is not valid. `InvalidOperation` when
+        the session already transferred a cart, the session has expired, is not a punchout session or has no
+        customer, the cart is not the session customer's, or is neither active nor frozen; the message says which.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/common/error.yaml'
+    '404':
+      description: |
+        `ResourceNotFound` when the session or the cart does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/common/error.yaml'

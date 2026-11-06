@@ -11,13 +11,10 @@ const TradeCentricEnvironmentSchema = Type.Object({
   TRADECENTRIC_TIMEOUT_MS: Milliseconds(30_000),
 });
 
-/**
- * The configuration of the TradeCentric gateway.
- */
 export type TradeCentricConfig = {
   /**
-   * TradeCentric's API. Every call goes here, the return cart included: the connector takes only the path of a
-   * session's `return_url`, so it never calls a host the request names.
+   * TradeCentric's API. Every call goes here, the return cart included: the connector builds the return path itself
+   * from the session's external id, so it never calls a host the request names.
    */
   apiUrl: string;
 
@@ -43,4 +40,17 @@ export const loadTradeCentricConfig = (env: Environment = process.env): TradeCen
     inboundApiKey: variables.TRADECENTRIC_INBOUND_API_KEY,
     timeoutMs: variables.TRADECENTRIC_TIMEOUT_MS,
   };
+};
+
+let tradeCentricConfig: TradeCentricConfig | undefined;
+
+/**
+ * The TradeCentric configuration from `process.env`, read the first time it is asked for and kept after that.
+ *
+ * @throws ErrorConfiguration naming every missing or invalid variable, never their values.
+ */
+export const getTradeCentricConfig = (): TradeCentricConfig => {
+  tradeCentricConfig ??= loadTradeCentricConfig();
+
+  return tradeCentricConfig;
 };

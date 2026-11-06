@@ -7,7 +7,6 @@ import {
   ErrorInvalidInput,
   ErrorInvalidOperation,
   ErrorNotFound,
-  ErrorPunchoutRefused,
 } from '@core/libs/errors/app.error.js';
 import type { PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
 import { aCart, aCustomLineItem, aLineItem, anOrder, usd } from '@tests/helpers/cart.fixtures.js';
@@ -24,12 +23,17 @@ import {
   fakeProductApi,
   fakePunchoutGatewayService,
   fakeSessionApi,
+  freezeCartsOnUpdate,
 } from '@tests/helpers/server.helper.js';
 
 const draft: PunchoutSessionDraft = {
   operation: 'create',
-  buyer: { email: 'contact@buyer.com', name: 'Contact Name', uniqueId: 'contact.name' },
-  shipTo: {
+  buyer: {
+    email: 'contact@buyer.com',
+    name: 'Contact Name',
+    id: 'contact.name',
+  },
+  shippingAddress: {
     id: 'Main',
     name: 'Main Office',
     streets: '8401 Mayland Dr #5889',
@@ -39,9 +43,8 @@ const draft: PunchoutSessionDraft = {
     country: 'United States',
     countryCode: 'US',
   },
-  returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/fV6ae1e2e82fa51',
   externalSessionId: 'fV6ae1e2e82fa51',
-  extras: { mode: 'production' },
+  additionalData: { mode: 'production' },
 };
 
 const storedSession = (overrides: Partial<Session> = {}): Session =>
@@ -55,6 +58,7 @@ const storedSession = (overrides: Partial<Session> = {}): Session =>
 
 const knownBuyer = () => {
   const customerApi = fakeCustomerApi();
+  vi.mocked(customerApi.findByIdOrKey).mockResolvedValue({ id: 'cus-1' });
   vi.mocked(customerApi.findByEmail).mockResolvedValue({ id: 'cus-1' });
 
   return customerApi;
@@ -72,6 +76,26 @@ describe('PunchoutService.createPunchoutSession', () => {
     await punchoutService.createPunchoutSession(draft);
 
     // Assert
+    expect(customerApi.findByIdOrKey).toHaveBeenCalledWith('contact.name');
+    expect(customerApi.findByEmail).not.toHaveBeenCalled();
+    expect(sessionApi.create).toHaveBeenCalledWith({
+      metadata: { punchout: draft },
+      customer: { customerRef: { id: 'cus-1' } },
+    });
+  });
+
+  test("it should find the customer by the buyer's email when no customer has its id", async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const customerApi = knownBuyer();
+    vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(undefined);
+    const punchoutService = aPunchoutService({ sessionApi, customerApi });
+
+    // Act
+    await punchoutService.createPunchoutSession(draft);
+
+    // Assert
     expect(customerApi.findByEmail).toHaveBeenCalledWith('contact@buyer.com');
     expect(sessionApi.create).toHaveBeenCalledWith({
       metadata: { punchout: draft },
@@ -79,10 +103,29 @@ describe('PunchoutService.createPunchoutSession', () => {
     });
   });
 
-  test('it should refuse a buyer no customer has the email of', async () => {
+  test('it should find the customer by email when the buyer has no id', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const customerApi = knownBuyer();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi });
+
+    // Act
+    await punchoutService.createPunchoutSession({
+      ...draft,
+      buyer: { email: 'contact@buyer.com' },
+    });
+
+    // Assert
+    expect(customerApi.findByIdOrKey).not.toHaveBeenCalled();
+    expect(customerApi.findByEmail).toHaveBeenCalledWith('contact@buyer.com');
+  });
+
+  test('it should throw not found for a buyer no customer matches', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     const customerApi = fakeCustomerApi();
+    vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(undefined);
     vi.mocked(customerApi.findByEmail).mockResolvedValue(undefined);
     const punchoutService = aPunchoutService({ sessionApi, customerApi });
 
@@ -90,26 +133,24 @@ describe('PunchoutService.createPunchoutSession', () => {
     const act = punchoutService.createPunchoutSession(draft);
 
     // Assert
-    await expect(act).rejects.toMatchObject({
-      constructor: ErrorPunchoutRefused,
-      errorUrl: 'https://shop.test/punchout/error?error=unknown_buyer',
-    });
+    await expect(act).rejects.toBeInstanceOf(ErrorNotFound);
     expect(sessionApi.create).not.toHaveBeenCalled();
   });
 
-  test('it should refuse a buyer without an email', async () => {
+  test('it should throw invalid input for a buyer without an id and an email', async () => {
     // Arrange
     const customerApi = fakeCustomerApi();
     const punchoutService = aPunchoutService({ customerApi });
 
     // Act
-    const act = punchoutService.createPunchoutSession({ ...draft, buyer: { name: 'Contact Name' } });
+    const act = punchoutService.createPunchoutSession({
+      ...draft,
+      buyer: { name: 'Contact Name' },
+    });
 
     // Assert
-    await expect(act).rejects.toMatchObject({
-      constructor: ErrorPunchoutRefused,
-      errorUrl: 'https://shop.test/punchout/error?error=missing_buyer_email',
-    });
+    await expect(act).rejects.toBeInstanceOf(ErrorInvalidInput);
+    expect(customerApi.findByIdOrKey).not.toHaveBeenCalled();
     expect(customerApi.findByEmail).not.toHaveBeenCalled();
   });
 
@@ -117,13 +158,18 @@ describe('PunchoutService.createPunchoutSession', () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
-    const punchoutService = aPunchoutService({ sessionApi, customerApi: knownBuyer() });
+    const punchoutService = aPunchoutService({
+      sessionApi,
+      customerApi: knownBuyer(),
+    });
 
     // Act
     const answer = await punchoutService.createPunchoutSession(draft);
 
     // Assert
-    expect(answer).toEqual({ startUrl: 'https://shop.test/punchout/start?session=ses-1' });
+    expect(answer).toEqual({
+      startUrl: 'https://shop.test/punchout/start?session=ses-1',
+    });
   });
 });
 
@@ -143,17 +189,17 @@ describe('PunchoutService.getPunchoutSession', () => {
       operation: 'create',
       customerId: 'cus-1',
       buyer: draft.buyer,
-      shipTo: draft.shipTo,
-      returnUrl: draft.returnUrl,
+      shippingAddress: draft.shippingAddress,
       externalSessionId: 'fV6ae1e2e82fa51',
       expiresAt: '2026-10-29T11:00:00.000Z',
     });
   });
 
   test.each([
-    ['an expired session', storedSession({ state: 'EXPIRED' })],
-    ['a session that is not a punchout session', storedSession({ metadata: {} })],
-  ])('it should not find %s', async (_case, stored) => {
+    ['an expired session', storedSession({ state: 'EXPIRED' }), /is EXPIRED/],
+    ['a session that is not a punchout session', storedSession({ metadata: {} }), /is not a punchout session/],
+    ['a session without a customer', storedSession({ customer: undefined }), /has no customer/],
+  ])('it should refuse %s, saying why', async (_case, stored, reason) => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.get).mockResolvedValue(stored);
@@ -163,20 +209,19 @@ describe('PunchoutService.getPunchoutSession', () => {
     const act = punchoutService.getPunchoutSession('ses-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorNotFound);
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringMatching(reason),
+    });
   });
 });
 
-describe('PunchoutService.createCartTransfer', () => {
+describe('PunchoutService.transferCart', () => {
   const cartId = 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff';
-  const request = { cartId, lineItems: [{ id: 'li-1', classification: '24101600' }] };
-  const sentTransfer = (overrides: Record<string, unknown> = {}) => ({
-    cartId,
-    status: 'sent',
-    redirectUrl: 'https://tc.test/return',
-    sentAt: '2026-10-29T10:30:00.000Z',
-    ...overrides,
-  });
+  const request = {
+    id: cartId,
+    lineItems: [{ id: 'li-1', product: { classification: '24101600' } }],
+  };
 
   const transferWorld = (options: { session?: Session; cart?: Cart | undefined } = {}) => {
     const sessionApi = fakeSessionApi();
@@ -184,37 +229,54 @@ describe('PunchoutService.createCartTransfer', () => {
     vi.mocked(sessionApi.update).mockResolvedValue(storedSession());
     const cartApi = fakeCartApi();
     if ('cart' in options && options.cart === undefined) {
-      vi.mocked(cartApi.get).mockRejectedValue(new ErrorNotFound('cart', request.cartId));
+      vi.mocked(cartApi.get).mockRejectedValue(new ErrorNotFound('cart', request.id));
     } else {
       vi.mocked(cartApi.get).mockResolvedValue(options.cart ?? aCart());
     }
+    freezeCartsOnUpdate(cartApi);
     const punchoutGatewayService = fakePunchoutGatewayService();
-    vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
+    vi.mocked(punchoutGatewayService.sendCart).mockResolvedValue({
+      redirectUrl: 'https://tc.test/return',
+    });
     const logger = fakeLogger();
-    const punchoutService = aPunchoutService({ sessionApi, cartApi, punchoutGatewayService, logger });
+    const punchoutService = aPunchoutService({
+      sessionApi,
+      cartApi,
+      punchoutGatewayService,
+      logger,
+    });
 
-    return { sessionApi, cartApi, punchoutGatewayService, logger, punchoutService };
+    return {
+      sessionApi,
+      cartApi,
+      punchoutGatewayService,
+      logger,
+      punchoutService,
+    };
   };
 
-  test('it should send the cart it reads to the gateway with the session and answer its redirect url', async () => {
+  test('it should send the cart it gets to the gateway with the session and answer its redirect url', async () => {
     // Arrange
     const { cartApi, punchoutGatewayService, punchoutService } = transferWorld();
 
     // Act
-    const answer = await punchoutService.createCartTransfer('ses-1', request);
+    const answer = await punchoutService.transferCart('ses-1', request);
 
     // Assert
     expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
     expect(cartApi.get).toHaveBeenCalledWith(cartId);
-    expect(punchoutGatewayService.sendCartTransfer).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'ses-1', returnUrl: draft.returnUrl }),
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'ses-1',
+        externalSessionId: draft.externalSessionId,
+      }),
       {
         cartId,
         currency: 'USD',
         total: 100,
         lines: [
           {
-            externalLineId: 'a1b2c3d4e5f647118899aabbccddeeff-1',
+            id: 'li-1',
             sku: 'SKU-1',
             quantity: 1,
             unitPrice: 100,
@@ -234,7 +296,7 @@ describe('PunchoutService.createCartTransfer', () => {
     const { sessionApi, punchoutService } = transferWorld();
 
     // Act
-    await punchoutService.createCartTransfer('ses-1', request);
+    await punchoutService.transferCart('ses-1', request);
 
     // Assert
     expect(sessionApi.update).toHaveBeenCalledWith('ses-1', [
@@ -243,7 +305,12 @@ describe('PunchoutService.createCartTransfer', () => {
         action: 'setMetadata',
         metadata: {
           punchout: draft,
-          transfer: { cartId, status: 'sent', redirectUrl: 'https://tc.test/return', sentAt: expect.any(String) },
+          transfer: {
+            cartId,
+            status: 'sent',
+            redirectUrl: 'https://tc.test/return',
+            sentAt: expect.any(String),
+          },
         },
       },
     ]);
@@ -255,96 +322,220 @@ describe('PunchoutService.createCartTransfer', () => {
     vi.mocked(sessionApi.update).mockRejectedValue(new Error('Session API down'));
 
     // Act
-    const answer = await punchoutService.createCartTransfer('ses-1', request);
+    const answer = await punchoutService.transferCart('ses-1', request);
 
     // Assert
     expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
     expect(logger.warn).toHaveBeenCalled();
   });
 
-  test('it should answer the redirect url of a cart already sent, without sending it again', async () => {
+  test('it should refuse a cart already sent, without sending it again', async () => {
     // Arrange
-    const session = storedSession({ metadata: { punchout: draft, transfer: sentTransfer() } });
-    const { cartApi, punchoutGatewayService, punchoutService } = transferWorld({ session });
+    const session = storedSession({ activeCart: { cartRef: { id: cartId } } });
+    const { punchoutGatewayService, punchoutService } = transferWorld({
+      session,
+    });
 
     // Act
-    const answer = await punchoutService.createCartTransfer('ses-1', request);
+    const act = punchoutService.transferCart('ses-1', request);
 
     // Assert
-    expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
-    expect(cartApi.get).not.toHaveBeenCalled();
-    expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringMatching(/already transferred/),
+    });
+    expect(punchoutGatewayService.sendCart).not.toHaveBeenCalled();
   });
 
   test('it should refuse a second cart on a session that already sent one', async () => {
     // Arrange
-    const session = storedSession({ metadata: { punchout: draft, transfer: sentTransfer({ cartId: 'other-cart' }) } });
-    const { punchoutGatewayService, punchoutService } = transferWorld({ session });
+    const session = storedSession({
+      activeCart: { cartRef: { id: 'other-cart' } },
+    });
+    const { punchoutGatewayService, punchoutService } = transferWorld({
+      session,
+    });
 
     // Act
-    const act = punchoutService.createCartTransfer('ses-1', request);
+    const act = punchoutService.transferCart('ses-1', request);
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
-    expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringMatching(/another cart/),
+    });
+    expect(punchoutGatewayService.sendCart).not.toHaveBeenCalled();
+  });
+
+  test('it should not find a cart that does not exist', async () => {
+    // Arrange
+    const { punchoutGatewayService, punchoutService } = transferWorld({
+      cart: undefined,
+    });
+
+    // Act
+    const act = punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorNotFound,
+      code: 'ResourceNotFound',
+    });
+    expect(punchoutGatewayService.sendCart).not.toHaveBeenCalled();
   });
 
   test.each([
-    ['a cart that does not exist', undefined],
-    ["another customer's cart", aCart({ customerId: 'cus-2' })],
-    ['an anonymous cart', aCart({ customerId: undefined })],
-  ])('it should not find %s', async (_case, cart) => {
+    ["another customer's cart", aCart({ customerId: 'cus-2' }), /belongs to the customer cus-2/],
+    ['an anonymous cart', aCart({ customerId: undefined }), /not associated to a customer/],
+  ])('it should refuse %s, saying why', async (_case, cart, reason) => {
     // Arrange
     const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
 
     // Act
-    const act = punchoutService.createCartTransfer('ses-1', request);
+    const act = punchoutService.transferCart('ses-1', request);
 
     // Assert
-    await expect(act).rejects.toMatchObject({ constructor: ErrorNotFound, code: 'ResourceNotFound' });
-    expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: expect.stringMatching(reason),
+    });
+    expect(punchoutGatewayService.sendCart).not.toHaveBeenCalled();
   });
 
   test('it should refuse a cart that is no longer active', async () => {
     // Arrange
-    const { punchoutService } = transferWorld({ cart: aCart({ cartState: 'Ordered' }) });
+    const { punchoutService } = transferWorld({
+      cart: aCart({ cartState: 'Ordered' }),
+    });
 
     // Act
-    const act = punchoutService.createCartTransfer('ses-1', request);
+    const act = punchoutService.transferCart('ses-1', request);
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
   });
 
+  test('it should freeze the cart once the gateway has it, so nobody changes it any more', async () => {
+    // Arrange
+    const { cartApi, punchoutGatewayService, punchoutService } = transferWorld();
+
+    // Act
+    await punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    expect(cartApi.update).toHaveBeenCalledWith({ id: cartId, version: 1 }, [{ action: 'freezeCart' }], {
+      retryOnConflict: true,
+    });
+    expect(vi.mocked(punchoutGatewayService.sendCart).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(cartApi.update).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  test('it should not touch a cart it refuses', async () => {
+    // Arrange
+    const { cartApi, punchoutGatewayService, punchoutService } = transferWorld({
+      cart: aCart({ cartState: 'Ordered' }),
+    });
+
+    // Act
+    const act = punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
+    expect(punchoutGatewayService.sendCart).not.toHaveBeenCalled();
+    expect(cartApi.update).not.toHaveBeenCalled();
+  });
+
+  test('it should still answer the redirect url when the cart cannot be frozen', async () => {
+    // Arrange
+    const { cartApi, logger, punchoutService } = transferWorld();
+    vi.mocked(cartApi.update).mockRejectedValue(new Error('Cart API down'));
+
+    // Act
+    const answer = await punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  test('it should leave the cart and the session alone when the gateway fails', async () => {
+    // Arrange
+    const { cartApi, sessionApi, punchoutGatewayService, punchoutService } = transferWorld();
+    const failure = new ErrorBadGateway('The gateway refused the cart');
+    vi.mocked(punchoutGatewayService.sendCart).mockRejectedValue(failure);
+
+    // Act
+    const act = punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    await expect(act).rejects.toBe(failure);
+    expect(cartApi.update).not.toHaveBeenCalled();
+    expect(sessionApi.update).not.toHaveBeenCalled();
+  });
+
+  test('it should send a cart that is already frozen without freezing it again', async () => {
+    // Arrange
+    const { cartApi, punchoutGatewayService, punchoutService } = transferWorld({
+      cart: aCart({ cartState: 'Frozen' }),
+    });
+
+    // Act
+    const answer = await punchoutService.transferCart('ses-1', request);
+
+    // Assert
+    expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalled();
+    expect(cartApi.update).not.toHaveBeenCalled();
+  });
+
   test.each([
-    ['line item', { cartId, lineItems: [{ id: 'li-404', classification: '1' }] }],
-    ['custom line item', { ...request, customLineItems: [{ id: 'li-1', classification: '1' }] }],
-  ])('it should refuse a %s the cart does not have', async (_case, unknownLines) => {
+    [
+      'only',
+      {
+        id: cartId,
+        lineItems: [{ id: 'li-404', product: { classification: '1' } }],
+      },
+    ],
+    ['among lines it has', { ...request, lineItems: [...request.lineItems, { id: 'cli-404' }] }],
+  ])('it should leave out a line the cart does not have, and still send the cart, %s', async (_case, unknownLines) => {
     // Arrange
     const { punchoutGatewayService, punchoutService } = transferWorld();
 
     // Act
-    const act = punchoutService.createCartTransfer('ses-1', unknownLines);
+    const answer = await punchoutService.transferCart('ses-1', unknownLines);
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorInvalidInput);
-    expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+    expect(answer).toEqual({ redirectUrl: 'https://tc.test/return' });
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        lines: [expect.objectContaining({ sku: 'SKU-1' })],
+      }),
+    );
   });
 
-  test('it should refuse lines without a classification and name them', async () => {
+  test('it should send lines without a classification as unknown', async () => {
     // Arrange
     const cart = aCart({ customLineItems: [aCustomLineItem()] });
     const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
 
     // Act
-    const act = punchoutService.createCartTransfer('ses-1', { cartId });
+    await punchoutService.transferCart('ses-1', { id: cartId });
 
     // Assert
-    await expect(act).rejects.toMatchObject({
-      constructor: ErrorInvalidOperation,
-      message: expect.stringMatching(/SKU-1.*li-1.*handling-fee.*cli-1/),
-    });
-    expect(punchoutGatewayService.sendCartTransfer).not.toHaveBeenCalled();
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        lines: [
+          expect.objectContaining({ sku: 'SKU-1', classification: 'unknown' }),
+          expect.objectContaining({
+            sku: 'handling-fee',
+            classification: 'unknown',
+          }),
+        ],
+      }),
+    );
   });
 
   test('it should describe the lines with what the cart holds in its fixed places', async () => {
@@ -352,22 +543,33 @@ describe('PunchoutService.createCartTransfer', () => {
     const cart = aCart({
       lineItems: [
         aLineItem({
-          variant: { id: 1, sku: 'SKU-1', attributes: [{ name: 'classification', value: '24101600' }] },
-          custom: { type: { typeId: 'type', id: 'line-item-type' }, fields: { leadTimeDays: 4 } },
+          variant: {
+            id: 1,
+            sku: 'SKU-1',
+            attributes: [{ name: 'classification', value: '24101600' }],
+          },
+          custom: {
+            type: { typeId: 'type', id: 'line-item-type' },
+            fields: { leadTimeDays: 4 },
+          },
         }),
       ],
     });
     const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
 
     // Act
-    await punchoutService.createCartTransfer('ses-1', { cartId });
+    await punchoutService.transferCart('ses-1', { id: cartId });
 
     // Assert
-    expect(punchoutGatewayService.sendCartTransfer).toHaveBeenCalledWith(
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         lines: [
-          expect.objectContaining({ classification: '24101600', classificationScheme: 'UNSPSC', leadTimeDays: 4 }),
+          expect.objectContaining({
+            classification: '24101600',
+            classificationScheme: 'UNSPSC',
+            leadTimeDays: 4,
+          }),
         ],
       }),
     );
@@ -382,12 +584,14 @@ describe('PunchoutService.createCartTransfer', () => {
     const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
 
     // Act
-    await punchoutService.createCartTransfer('ses-1', request);
+    await punchoutService.transferCart('ses-1', request);
 
     // Assert
-    expect(punchoutGatewayService.sendCartTransfer).toHaveBeenCalledWith(
+    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ lines: [expect.objectContaining({ description: 'Hook', language: 'en-US' })] }),
+      expect.objectContaining({
+        lines: [expect.objectContaining({ description: 'Hook', language: 'en-US' })],
+      }),
     );
   });
 });
@@ -395,19 +599,16 @@ describe('PunchoutService.createCartTransfer', () => {
 describe('PunchoutService.createPurchaseOrder', () => {
   const NEW_CART_ID = 'b2c3d4e5-f6a7-4811-9900-bbccddeeff00';
 
-  /**
-   * The commercetools APIs and the merchant client of a purchase order that goes through: the original cart exists,
-   * the new cart is created as `NEW_CART_ID` and the order is created from it.
-   */
-  const purchaseOrderSetup = (
-    options: { newListPriceCents?: number; originalCustomFields?: Record<string, unknown> } = {},
-  ) => {
+  const purchaseOrderSetup = (options: { originalCustomFields?: Record<string, unknown> } = {}) => {
     const originalCart = aCart({
       businessUnit: { typeId: 'business-unit', key: 'buyer-corp' },
       store: { typeId: 'store', key: 'b2b-us' },
       country: 'US',
       custom: options.originalCustomFields
-        ? { type: { typeId: 'type', id: 'cart-type' }, fields: options.originalCustomFields }
+        ? {
+            type: { typeId: 'type', id: 'cart-type' },
+            fields: options.originalCustomFields,
+          }
         : undefined,
     });
     const newCart = aCart({
@@ -416,8 +617,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
       lineItems: [
         aLineItem({
           id: 'new-li-1',
-          key: 'line-1',
-          price: { id: 'price-1', value: usd(options.newListPriceCents ?? 10000) },
+          key: 'li-1',
         }),
       ],
       purchaseOrderNumber: 'PO-123',
@@ -436,22 +636,49 @@ describe('PunchoutService.createPurchaseOrder', () => {
       throw new ErrorNotFound('cart', id);
     });
     vi.mocked(cartApi.create).mockResolvedValue(newCart);
-    vi.mocked(cartApi.update).mockImplementation(async (cart) => ({ ...newCart, version: cart.version + 1 }));
+    vi.mocked(cartApi.update).mockImplementation(async (cart, actions) => ({
+      ...newCart,
+      version: cart.version + 1,
+      lineItems: newCart.lineItems.map((item) => {
+        const priced = actions.find((action) => action.action === 'setLineItemPrice' && action.lineItemId === item.id);
+
+        const unitCents = priced?.action === 'setLineItemPrice' ? priced.externalPrice?.centAmount : undefined;
+
+        return unitCents === undefined ? item : { ...item, totalPrice: usd(unitCents * item.quantity) };
+      }),
+    }));
 
     const orderApi = fakeOrderApi();
     vi.mocked(orderApi.createFromCart).mockResolvedValue(anOrder({ id: 'order-1' }));
 
     const productApi = fakeProductApi();
     const merchantClient = fakeMerchantClient();
-    vi.mocked(merchantClient.post).mockResolvedValue({});
+    vi.mocked(merchantClient.post).mockResolvedValue(anOrder({ id: 'order-1' }));
     const logger = fakeLogger();
 
-    return { originalCart, newCart, cartApi, orderApi, productApi, merchantClient, logger };
+    return {
+      originalCart,
+      newCart,
+      cartApi,
+      orderApi,
+      productApi,
+      merchantClient,
+      logger,
+    };
   };
 
-  /**
-   * A PunchOut service on the setup's fakes, with the test configuration unless given.
-   */
+  const anOrderPricedAt = (centAmount: number) =>
+    aCorePurchaseOrder({
+      amount: usd(centAmount),
+      lineItems: [aPurchaseOrderLine({ unitPrice: usd(centAmount) })],
+    });
+
+  const hookOffConfig = () => {
+    const { MERCHANT_ORDER_HOOK_URL: _orderUrl, ...environment } = testEnvironment();
+
+    return loadCoreConfig(environment);
+  };
+
   const servicePurchaseOrder = (setup: ReturnType<typeof purchaseOrderSetup>, config = testConfig()) =>
     aPunchoutService({
       config,
@@ -475,7 +702,11 @@ describe('PunchoutService.createPurchaseOrder', () => {
     // Arrange
     const setup = purchaseOrderSetup();
     vi.mocked(setup.orderApi.findByPurchaseOrderNumber).mockResolvedValue(
-      anOrder({ id: 'order-0', orderNumber: 'SO-0', purchaseOrderNumber: 'PO-123' }),
+      anOrder({
+        id: 'order-0',
+        orderNumber: 'SO-0',
+        purchaseOrderNumber: 'PO-123',
+      }),
     );
 
     // Act
@@ -517,38 +748,51 @@ describe('PunchoutService.createPurchaseOrder', () => {
         businessUnit: { typeId: 'business-unit', key: 'buyer-corp' },
         store: { typeId: 'store', key: 'b2b-us' },
         purchaseOrderNumber: 'PO-123',
-        lineItems: [{ key: 'line-1', sku: 'SKU-1', quantity: 1 }],
+        lineItems: [{ key: 'li-1', sku: 'SKU-1', quantity: 1 }],
       }),
     );
   });
 
-  test('it should create the order from the cart as it is after the order hook, and answer its id', async () => {
+  test('it should create the order from the new cart and answer its id when the order hook is off', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
 
     // Act
-    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const answer = await servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith(
-      expect.objectContaining({ id: NEW_CART_ID, version: 3 }),
-      undefined,
-    );
+    expect(setup.merchantClient.post).not.toHaveBeenCalled();
+    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith({ id: NEW_CART_ID, version: 1 });
     expect(answer).toEqual({ orderId: 'order-1' });
     expect(setup.cartApi.delete).not.toHaveBeenCalled();
+  });
+
+  test('it should create the order from the cart with the prices set', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(anOrderPricedAt(9250));
+
+    // Assert
+    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith({ id: NEW_CART_ID, version: 2 });
   });
 
   test('it should set the purchase order price on the lines commercetools priced differently', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    const order = aCorePurchaseOrder({ lines: [aPurchaseOrderLine({ unitPrice: 92.5 })] });
+    const order = anOrderPricedAt(9250);
 
     // Act
     await servicePurchaseOrder(setup).createPurchaseOrder(order);
 
     // Assert
     expect(setup.cartApi.update).toHaveBeenCalledWith({ id: NEW_CART_ID, version: 1 }, [
-      { action: 'setLineItemPrice', lineItemId: 'new-li-1', externalPrice: usd(9250) },
+      {
+        action: 'setLineItemPrice',
+        lineItemId: 'new-li-1',
+        externalPrice: usd(9250),
+      },
     ]);
   });
 
@@ -563,11 +807,12 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.cartApi.update).not.toHaveBeenCalled();
   });
 
-  test('it should call the order hook with the new cart and the purchase order, and use its order number', async () => {
+  test('it should call the order hook with the original cart, the new cart and the purchase order, and answer the order it creates', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.merchantClient.post).mockResolvedValue({ orderNumber: 'SO-2026-004512' });
-    vi.mocked(setup.orderApi.createFromCart).mockResolvedValue(anOrder({ orderNumber: 'SO-2026-004512' }));
+    vi.mocked(setup.merchantClient.post).mockResolvedValue(
+      anOrder({ id: 'order-hook', orderNumber: 'SO-2026-004512' }),
+    );
     const order = aCorePurchaseOrder();
 
     // Act
@@ -575,29 +820,39 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
     // Assert
     expect(setup.merchantClient.post).toHaveBeenCalledWith('https://shop.test/api/punchout/purchase-orders', {
+      originalCartId: ORIGINAL_CART_ID,
       cartId: NEW_CART_ID,
       purchaseOrder: order,
     });
-    expect(setup.orderApi.createFromCart).toHaveBeenCalledWith(
-      expect.objectContaining({ id: NEW_CART_ID }),
-      'SO-2026-004512',
-    );
+    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
     expect(answer).toEqual({ orderId: 'SO-2026-004512' });
   });
 
-  test('it should create the order without calling the merchant when the order hook is off', async () => {
+  test('it should answer the id of the order the hook creates when it has no order number', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    const { MERCHANT_ORDER_URL: _orderUrl, ...environment } = testEnvironment();
+    vi.mocked(setup.merchantClient.post).mockResolvedValue(anOrder({ id: 'order-hook', orderNumber: undefined }));
 
     // Act
-    const answer = await servicePurchaseOrder(setup, loadCoreConfig(environment)).createPurchaseOrder(
-      aCorePurchaseOrder(),
-    );
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    expect(setup.merchantClient.post).not.toHaveBeenCalled();
-    expect(answer).toEqual({ orderId: 'order-1' });
+    expect(answer).toEqual({ orderId: 'order-hook' });
+  });
+
+  test('it should call the order hook with the cart as the prices left it', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(9250));
+
+    // Assert
+    expect(setup.merchantClient.post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ cartId: NEW_CART_ID }),
+    );
+    expect(setup.cartApi.update).toHaveBeenCalledTimes(1);
   });
 
   test('it should refuse with the merchant message and delete the new cart when the order hook refuses', async () => {
@@ -609,7 +864,10 @@ describe('PunchoutService.createPurchaseOrder', () => {
     const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    await expect(act).rejects.toMatchObject({ constructor: ErrorInvalidInput, message: 'SKU-1 is discontinued' });
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidInput,
+      message: 'SKU-1 is discontinued',
+    });
     expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID, version: 3 }));
   });
@@ -627,18 +885,25 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
   });
 
-  test('it should fail as a bad gateway when the order hook answers an order number that is not a text', async () => {
-    // Arrange
-    const setup = purchaseOrderSetup();
-    vi.mocked(setup.merchantClient.post).mockResolvedValue({ orderNumber: 4512 });
+  test.each([
+    ['an empty object', {}],
+    ['a text', 'SO-1'],
+    ['an id that is not a text', { id: 4512 }],
+  ])(
+    'it should fail as a bad gateway and delete the new cart when the order hook answers %s',
+    async (_case, answer) => {
+      // Arrange
+      const setup = purchaseOrderSetup();
+      vi.mocked(setup.merchantClient.post).mockResolvedValue(answer);
 
-    // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+      // Act
+      const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
 
-    // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
-    expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
-  });
+      // Assert
+      await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+      expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
+    },
+  );
 
   test('it should delete the new cart when commercetools refuses to create the order', async () => {
     // Arrange
@@ -651,10 +916,13 @@ describe('PunchoutService.createPurchaseOrder', () => {
     );
 
     // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const act = servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, code: 'OutOfStock' });
+    await expect(act).rejects.toMatchObject({
+      constructor: CommercetoolsApiError,
+      code: 'OutOfStock',
+    });
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
   });
 
@@ -664,10 +932,13 @@ describe('PunchoutService.createPurchaseOrder', () => {
     vi.mocked(setup.cartApi.update).mockRejectedValue(
       new CommercetoolsApiError({
         statusCode: 400,
-        body: { message: 'No line item', errors: [{ code: 'InvalidOperation' }] },
+        body: {
+          message: 'No line item',
+          errors: [{ code: 'InvalidOperation' }],
+        },
       }),
     );
-    const order = aCorePurchaseOrder({ lines: [aPurchaseOrderLine({ unitPrice: 92.5 })] });
+    const order = anOrderPricedAt(9250);
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
@@ -687,11 +958,14 @@ describe('PunchoutService.createPurchaseOrder', () => {
       }),
     );
     vi.mocked(setup.cartApi.delete).mockRejectedValue(
-      new CommercetoolsApiError({ statusCode: 500, body: { message: 'The commercetools Cart API failed' } }),
+      new CommercetoolsApiError({
+        statusCode: 500,
+        body: { message: 'The commercetools Cart API failed' },
+      }),
     );
 
     // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const act = servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
     await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
@@ -710,22 +984,17 @@ describe('PunchoutService.createPurchaseOrder', () => {
         body: { message: 'Out of stock', errors: [{ code: 'OutOfStock' }] },
       }),
     );
-    const readCart = vi.mocked(setup.cartApi.get).getMockImplementation();
-    let newCartReads = 0;
+    const getCart = vi.mocked(setup.cartApi.get).getMockImplementation();
     vi.mocked(setup.cartApi.get).mockImplementation(async (id) => {
       if (id === NEW_CART_ID) {
-        newCartReads += 1;
-      }
-
-      if (newCartReads > 1) {
         throw new ErrorNotFound('cart', id);
       }
 
-      return readCart ? readCart(id) : aCart({ id });
+      return getCart ? getCart(id) : aCart({ id });
     });
 
     // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const act = servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
     await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
@@ -733,11 +1002,12 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.logger.warn).not.toHaveBeenCalled();
   });
 
-  test('it should refuse a purchase order whose lines carry no line id of a transferred cart', async () => {
+  test('it should refuse a purchase order that does not come from a transferred cart', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
     const order = aCorePurchaseOrder({
-      lines: [aPurchaseOrderLine({ lineId: undefined }), aPurchaseOrderLine({ lineId: 'merchant-line-7' })],
+      cartId: undefined,
+      lineItems: [aPurchaseOrderLine({ lineItemId: undefined })],
     });
 
     // Act
@@ -745,38 +1015,6 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorInvalidOperation);
-    expect(setup.cartApi.create).not.toHaveBeenCalled();
-  });
-
-  test('it should accept lines without a line id when another line carries one', async () => {
-    // Arrange
-    const setup = purchaseOrderSetup();
-    const order = aCorePurchaseOrder({
-      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: 'SKU-2', lineId: undefined })],
-    });
-
-    // Act
-    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(order);
-
-    // Assert
-    expect(answer).toEqual({ orderId: 'order-1' });
-  });
-
-  test('it should refuse a purchase order whose lines come from different carts', async () => {
-    // Arrange
-    const setup = purchaseOrderSetup();
-    const order = aCorePurchaseOrder({
-      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineId: '0f8fad5bd9cb469fa16570867728950e-1' })],
-    });
-
-    // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
-
-    // Assert
-    await expect(act).rejects.toMatchObject({
-      constructor: ErrorInvalidOperation,
-      message: expect.stringContaining('different carts'),
-    });
     expect(setup.cartApi.create).not.toHaveBeenCalled();
   });
 
@@ -795,11 +1033,11 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
   test('it should refuse a purchase order whose original cart is older than the configured days and whose price changed', async () => {
     // Arrange
-    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    const setup = purchaseOrderSetup();
     vi.setSystemTime(new Date('2026-12-27T10:00:01.000Z'));
 
     // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
 
     // Assert
     await expect(act).rejects.toMatchObject({
@@ -824,11 +1062,11 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
   test('it should accept a changed price while the original cart is not older than the configured days', async () => {
     // Arrange
-    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    const setup = purchaseOrderSetup();
     vi.setSystemTime(new Date('2026-12-27T10:00:00.000Z'));
 
     // Act
-    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
 
     // Assert
     expect(answer).toEqual({ orderId: 'order-1' });
@@ -836,73 +1074,64 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
   test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {
     // Arrange
-    const setup = purchaseOrderSetup({ newListPriceCents: 12000 });
+    const setup = purchaseOrderSetup();
     vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
 
     // Act
     const act = servicePurchaseOrder(setup, testConfig({ PURCHASE_ORDER_MAX_CART_AGE_DAYS: '3' })).createPurchaseOrder(
-      aCorePurchaseOrder(),
+      anOrderPricedAt(12000),
     );
 
     // Assert
-    await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+    await expect(act).rejects.toMatchObject({
+      message: expect.stringContaining('3 days'),
+    });
   });
 
   test('it should take the cart age from the purchaseOrderMaxAgeDays custom field of the original cart over the default', async () => {
     // Arrange
     const setup = purchaseOrderSetup({
-      newListPriceCents: 12000,
       originalCustomFields: { purchaseOrderMaxAgeDays: 3 },
     });
     vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
 
     // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const act = servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
 
     // Assert
-    await expect(act).rejects.toMatchObject({ message: expect.stringContaining('3 days') });
+    await expect(act).rejects.toMatchObject({
+      message: expect.stringContaining('3 days'),
+    });
   });
 
-  test('it should use the default days when the custom field of the original cart is not valid', async () => {
+  test.each([
+    ['zero', 0],
+    ['a negative number', -3],
+    ['a fraction', 1.5],
+    ['a text', '14'],
+    ['an object', { days: 14 }],
+  ])('it should use the default days when the custom field of the original cart is %s', async (_case, days) => {
     // Arrange
     const setup = purchaseOrderSetup({
-      newListPriceCents: 12000,
-      originalCustomFields: { purchaseOrderMaxAgeDays: 0 },
+      originalCustomFields: { purchaseOrderMaxAgeDays: days },
     });
     vi.setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
 
     // Act
-    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+    const answer = await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
 
     // Assert
     expect(answer).toEqual({ orderId: 'order-1' });
   });
 
-  test('it should refuse a purchase order naming a SKU that is not a published product', async () => {
-    // Arrange
-    const setup = purchaseOrderSetup();
-    vi.mocked(setup.productApi.findPublishedSkus).mockResolvedValue(['SKU-1']);
-    const order = aCorePurchaseOrder({
-      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: 'SKU-404' })],
-    });
-
-    // Act
-    const act = servicePurchaseOrder(setup).createPurchaseOrder(order);
-
-    // Assert
-    await expect(act).rejects.toMatchObject({
-      constructor: ErrorInvalidOperation,
-      message: expect.stringContaining('SKU-404'),
-    });
-    expect(setup.productApi.findPublishedSkus).toHaveBeenCalledWith(['SKU-1', 'SKU-404']);
-    expect(setup.cartApi.create).not.toHaveBeenCalled();
-  });
-
-  test('it should refuse a purchase order with a line without a SKU', async () => {
+  test.each([
+    ['carries no cart line id', undefined],
+    ['carries an id the original cart does not have', 'li-404'],
+  ])('it should refuse a purchase order with a line that %s', async (_case, lineItemId) => {
     // Arrange
     const setup = purchaseOrderSetup();
     const order = aCorePurchaseOrder({
-      lines: [aPurchaseOrderLine(), aPurchaseOrderLine({ lineNumber: '2', sku: undefined })],
+      lineItems: [aPurchaseOrderLine(), aPurchaseOrderLine({ externalLineNumber: '2', lineItemId })],
     });
 
     // Act

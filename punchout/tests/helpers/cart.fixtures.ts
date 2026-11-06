@@ -9,7 +9,7 @@ import type {
 } from '@commercetools/platform-sdk';
 
 /**
- * An amount in cents of a currency, as commercetools returns it.
+ * An amount in cents, as commercetools returns it.
  */
 export const money = (centAmount: number, currencyCode = 'USD', fractionDigits = 2): CentPrecisionMoney => ({
   type: 'centPrecision',
@@ -24,7 +24,7 @@ export const money = (centAmount: number, currencyCode = 'USD', fractionDigits =
 export const usd = (centAmount: number): CentPrecisionMoney => money(centAmount);
 
 /**
- * A line item of one unit at 100.00 USD, unless overridden.
+ * A line item of one unit at 100.00 USD.
  */
 export const aLineItem = (overrides: Partial<LineItem> = {}): LineItem => ({
   id: 'li-1',
@@ -45,7 +45,7 @@ export const aLineItem = (overrides: Partial<LineItem> = {}): LineItem => ({
 });
 
 /**
- * A custom line item of one unit at 10.00 USD, unless overridden.
+ * A custom line item of one unit at 10.00 USD.
  */
 export const aCustomLineItem = (overrides: Partial<CustomLineItem> = {}): CustomLineItem => ({
   id: 'cli-1',
@@ -63,7 +63,7 @@ export const aCustomLineItem = (overrides: Partial<CustomLineItem> = {}): Custom
 });
 
 /**
- * The shipping of a cart at a price, before tax.
+ * The shipping of a cart, priced before tax.
  */
 export const aShippingInfo = (overrides: Partial<ShippingInfo> = {}): ShippingInfo => ({
   shippingMethodName: 'Ground',
@@ -74,7 +74,7 @@ export const aShippingInfo = (overrides: Partial<ShippingInfo> = {}): ShippingIn
 });
 
 /**
- * A cart's taxed price from its net and gross, in cents.
+ * Net and gross amounts in cents.
  */
 export const aTaxedPrice = (net: number, gross: number, overrides: Partial<TaxedPrice> = {}): TaxedPrice => ({
   totalNet: usd(net),
@@ -84,9 +84,6 @@ export const aTaxedPrice = (net: number, gross: number, overrides: Partial<Taxed
   ...overrides,
 });
 
-/**
- * An active cart of the customer `cus-1` with the given line items, whose total is the sum of their totals.
- */
 export const aCart = (overrides: Partial<Cart> = {}): Cart => {
   const lineItems = overrides.lineItems ?? [aLineItem()];
   const customLineItems = overrides.customLineItems ?? [];
@@ -121,9 +118,6 @@ export const aCart = (overrides: Partial<Cart> = {}): Cart => {
   };
 };
 
-/**
- * An open order with the given fields, created from a cart of one line item.
- */
 export const anOrder = (overrides: Partial<Order> = {}): Order => ({
   id: 'order-1',
   version: 1,

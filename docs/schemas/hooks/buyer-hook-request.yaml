@@ -1,0 +1,10 @@
+type: object
+required: [buyer, customerId]
+properties:
+  buyer:
+    $ref: '../merchant/buyer.yaml'
+  customerId:
+    type:
+      - string
+      - 'null'
+    description: What the connector's own lookup found, `null` when no customer has that email. Answer it back to confirm it.

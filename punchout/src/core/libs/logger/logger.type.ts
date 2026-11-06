@@ -1,5 +1,5 @@
 /**
- * The logger every part of the service writes to. Same shape as the one in connect-payments-sdk.
+ * The logger every part of the service writes to.
  */
 export interface Logger {
   debug(obj: object, message: string): void;

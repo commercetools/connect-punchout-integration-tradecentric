@@ -1,9 +1,10 @@
-import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
-import type { CartTransfer } from '@core/services/types/punchout.type.js';
+import { ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import type { PunchoutCart } from '@core/services/types/punchout.type.js';
 import { aPunchoutService } from '@tests/helpers/server.helper.js';
 import { aPurchaseOrder, aSandboxSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
-import { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
+import { ErrorCreatePunchoutSession } from '@tradecentric/errors/create-punchout-session.error.js';
 import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 import { Value } from 'typebox/value';
 
@@ -12,18 +13,17 @@ const session = {
   operation: 'create' as const,
   customerId: 'cus-1',
   buyer: { organization: { name: 'Acme' } },
-  returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/ABCD1234efg567',
   externalSessionId: 'ABCD1234efg567',
   expiresAt: '2026-10-28T11:00:00.000Z',
 };
 
-const cart: CartTransfer = {
+const cart: PunchoutCart = {
   cartId: 'cart-1',
   currency: 'USD',
   total: 21,
   lines: [
     {
-      externalLineId: 'cart1-1',
+      id: 'li-1',
       sku: 'SKU-1',
       quantity: 2,
       unitPrice: 10.5,
@@ -49,6 +49,7 @@ const service = () => {
 
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: client,
+    merchantErrorUrl: 'https://shop.test/punchout/error',
     punchoutService: () => punchoutService,
   });
 
@@ -59,7 +60,7 @@ describe('TradeCentricService.createPunchoutSession', () => {
   test('it should open the session from the converted request and answer the start url', async () => {
     // Arrange
     const { punchoutService, service: tradeCentric } = service();
-    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
 
     // Act
     const response = await tradeCentric.createPunchoutSession(request);
@@ -71,10 +72,62 @@ describe('TradeCentricService.createPunchoutSession', () => {
     );
   });
 
+  test('it should refuse a buyer no customer matches, with the merchant error page', async () => {
+    // Arrange
+    const { punchoutService, service: tradeCentric } = service();
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new ErrorNotFound('customer', 'contact.name'));
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
+
+    // Act
+    const act = tradeCentric.createPunchoutSession(request);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorCreatePunchoutSession,
+      errorUrl: 'https://shop.test/punchout/error?error=unknown_buyer',
+    });
+  });
+
+  test('it should refuse a buyer without an id and an email, with the merchant error page', async () => {
+    // Arrange
+    const { punchoutService, service: tradeCentric } = service();
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new ErrorInvalidInput('The buyer has no id'));
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
+
+    // Act
+    const act = tradeCentric.createPunchoutSession(request);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorCreatePunchoutSession,
+      errorUrl: 'https://shop.test/punchout/error?error=missing_buyer_identity',
+    });
+  });
+
+  test('it should answer any other error core throws as a failed session, with its message', async () => {
+    // Arrange
+    const { punchoutService, service: tradeCentric } = service();
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new Error('boom'));
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
+
+    // Act
+    const act = tradeCentric.createPunchoutSession(request);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorCreatePunchoutSession,
+      message: 'boom',
+      errorUrl: 'https://shop.test/punchout/error?error=unknown_error',
+    });
+  });
+
   test('it should refuse a return url that is not a URL', async () => {
     // Arrange
     const { punchoutService, service: tradeCentric } = service();
-    const request = Value.Parse(SetupRequestDto, { ...aSandboxSetupRequest(), return_url: 'not a url' });
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, {
+      ...aSandboxSetupRequest(),
+      return_url: 'not a url',
+    });
 
     // Act
     const act = tradeCentric.createPunchoutSession(request);
@@ -99,16 +152,16 @@ describe('TradeCentricService.createPurchaseOrder', () => {
   });
 });
 
-describe('TradeCentricService.sendCartTransfer', () => {
-  test("it should post the converted cart to the path of the session's return url", async () => {
+describe('TradeCentricService.sendCart', () => {
+  test("it should post the converted cart to the return path of the session's external id", async () => {
     // Arrange
     const { client, service: tradecentric } = service();
 
     // Act
-    await tradecentric.sendCartTransfer(session, cart);
+    await tradecentric.sendCart(session, cart);
 
     // Assert
-    expect(client.sendReturnCart).toHaveBeenCalledWith('/gateway/link/api/id/ABCD1234efg567', {
+    expect(client.sendReturnCart).toHaveBeenCalledWith('ABCD1234efg567', {
       body: {
         total: 21,
         currency: 'USD',
@@ -117,7 +170,7 @@ describe('TradeCentricService.sendCartTransfer', () => {
           {
             quantity: 2,
             supplierid: 'SKU-1',
-            supplierauxid: 'cart1-1',
+            supplierauxid: 'cart-1.li-1',
             description: 'Crane hook',
             unitprice: 10.5,
             currency: 'USD',
@@ -135,7 +188,7 @@ describe('TradeCentricService.sendCartTransfer', () => {
     const { service: tradecentric } = service();
 
     // Act
-    const answer = await tradecentric.sendCartTransfer(session, cart);
+    const answer = await tradecentric.sendCart(session, cart);
 
     // Assert
     expect(answer).toEqual({

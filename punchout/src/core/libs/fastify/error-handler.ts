@@ -1,5 +1,5 @@
 import { AppError, ErrorGeneral, ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
-import type { Logger } from '@core/libs/logger/logger.type.js';
+import { getLogger } from '@core/libs/logger/get-logger.js';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -54,14 +54,14 @@ const toAppError = (error: FastifyError | Error): AppError => {
  * commercetools error format. Client errors are logged as warnings; anything unexpected is logged as an error and
  * answered as a generic 500, so its message never reaches the caller.
  *
- * @param logger where the errors are logged.
  * @param format the response body; a gateway passes its own format for its routes.
  */
 export const createErrorHandler =
-  (logger: Logger, format: ErrorFormatter = toResponse) =>
+  (format: ErrorFormatter = toResponse) =>
   async (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
     const appError = toAppError(error);
     const context = { method: request.method, url: request.url, code: appError.code };
+    const logger = getLogger();
 
     if (appError.httpStatus >= 500) {
       logger.error(

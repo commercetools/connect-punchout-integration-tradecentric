@@ -1,7 +1,8 @@
 import type { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
-import { readCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { getCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { convertTransportError } from '@core/clients/commercetools/errors/transport-error.js';
 import type { Session, SessionDraft, SessionUpdateAction } from '@core/clients/commercetools/types/session.type.js';
-import { ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorNotFound } from '@core/libs/errors/app.error.js';
 
 /**
  * The commercetools Session API, as the rest of the connector depends on it.
@@ -21,7 +22,7 @@ export interface SessionApi {
   update(id: string, actions: SessionUpdateAction[]): Promise<Session>;
 }
 
-export type SessionApiOptions = {
+export type SessionApiOpts = {
   sessionUrl: string;
   projectKey: string;
   tokens: AccessTokenProvider;
@@ -33,14 +34,14 @@ export type SessionApiOptions = {
  */
 export class DefaultSessionApi implements SessionApi {
   private readonly baseUrl: string;
-  private readonly options: SessionApiOptions;
+  private readonly tokens: AccessTokenProvider;
 
   /**
-   * @param options where the Session API is and how to authenticate against it.
+   * @param opts where the Session API is and how to authenticate against it.
    */
-  constructor(options: SessionApiOptions) {
-    this.options = options;
-    this.baseUrl = `${options.sessionUrl.replace(/\/+$/, '')}/${options.projectKey}/sessions`;
+  constructor(opts: SessionApiOpts) {
+    this.baseUrl = `${opts.sessionUrl.replace(/\/+$/, '')}/${opts.projectKey}/sessions`;
+    this.tokens = opts.tokens;
   }
 
   /**
@@ -80,7 +81,7 @@ export class DefaultSessionApi implements SessionApi {
     let response = await this.fetchWithToken(method, url, body);
 
     if (response.status === 401) {
-      this.options.tokens.invalidate();
+      this.tokens.invalidate();
       response = await this.fetchWithToken(method, url, body);
     }
 
@@ -89,7 +90,7 @@ export class DefaultSessionApi implements SessionApi {
     }
 
     if (!response.ok) {
-      throw await readCommercetoolsApiError(response);
+      throw await getCommercetoolsApiError(response);
     }
 
     return (await response.json()) as Session;
@@ -99,7 +100,7 @@ export class DefaultSessionApi implements SessionApi {
    * One HTTP call with the current token.
    */
   private async fetchWithToken(method: string, url: string, body?: unknown): Promise<Response> {
-    const token = await this.options.tokens.getToken();
+    const token = await this.tokens.getToken();
 
     return fetch(url, {
       method,
@@ -108,8 +109,8 @@ export class DefaultSessionApi implements SessionApi {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }).catch((cause: unknown) => {
-      throw new ErrorGeneral('The commercetools Session API could not be reached', { cause });
+    }).catch((error: unknown) => {
+      throw convertTransportError(error, 'commercetools Session API');
     });
   }
 }

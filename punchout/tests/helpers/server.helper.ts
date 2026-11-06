@@ -5,45 +5,35 @@ import type { ProductApi } from '@core/clients/commercetools/apis/product.api.js
 import type { SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { MerchantClient } from '@core/clients/merchant.client.js';
-import type { CoreConfig } from '@core/config/config.js';
+import { type CoreConfig, getConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
+import { getLogger } from '@core/libs/logger/get-logger.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
-import { createServer } from '@core/server/server.js';
+import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { PunchoutService } from '@core/services/punchout.service.js';
-import { testConfig } from '@tests/helpers/config.helper.js';
+import { MERCHANT_INBOUND_API_KEY, TRADECENTRIC_INBOUND_API_KEY, testConfig } from '@tests/helpers/config.helper.js';
+import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
+import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 import type { FastifyInstance } from 'fastify';
+import { createServer, type ServerApp } from '@/server.js';
 
-/**
- * A logger whose calls can be asserted.
- */
 export const fakeLogger = (): Logger => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
-/**
- * A gateway service whose calls can be asserted.
- */
 export const fakePunchoutGatewayService = (): PunchoutGatewayService => ({
-  sendCartTransfer: vi.fn(),
+  sendCart: vi.fn(),
 });
 
-/**
- * A Session API whose calls can be asserted.
- */
 export const fakeSessionApi = (): SessionApi => ({
   create: vi.fn(),
   get: vi.fn(),
   update: vi.fn(),
 });
 
-/**
- * A Customer API whose calls can be asserted.
- */
 export const fakeCustomerApi = (): CustomerApi => ({
+  findByIdOrKey: vi.fn(),
   findByEmail: vi.fn(),
 });
 
-/**
- * A Cart API whose calls can be asserted.
- */
 export const fakeCartApi = (): CartApi => ({
   get: vi.fn(),
   create: vi.fn(),
@@ -52,7 +42,18 @@ export const fakeCartApi = (): CartApi => ({
 });
 
 /**
- * An Order API whose calls can be asserted, with no order yet.
+ * Makes the cart API answer an update with the cart it reads, frozen or not as the update asks, one version later.
+ */
+export const freezeCartsOnUpdate = (cartApi: CartApi): void => {
+  vi.mocked(cartApi.update).mockImplementation(async (cart, actions) => ({
+    ...(await cartApi.get(cart.id)),
+    cartState: actions[0]?.action === 'freezeCart' ? 'Frozen' : 'Active',
+    version: cart.version + 1,
+  }));
+};
+
+/**
+ * An Order API with no order yet.
  */
 export const fakeOrderApi = (): OrderApi => ({
   findByPurchaseOrderNumber: vi.fn().mockResolvedValue(undefined),
@@ -60,15 +61,14 @@ export const fakeOrderApi = (): OrderApi => ({
 });
 
 /**
- * A Product API whose calls can be asserted, where every SKU is a published product's.
+ * A Product API where every SKU is published.
  */
 export const fakeProductApi = (): ProductApi => ({
   findPublishedSkus: vi.fn(async (skus: string[]) => skus),
 });
 
 /**
- * A merchant client on the test configuration whose calls can be asserted. It fails unless a test says what the
- * merchant answers.
+ * A merchant client that fails unless a test says what the merchant answers.
  */
 export const fakeMerchantClient = (): MerchantClient => {
   const config = testConfig();
@@ -94,12 +94,11 @@ export type PunchoutServiceTestOptions = {
   punchoutGatewayService?: PunchoutGatewayService;
 };
 
-/**
- * A PunchOut service on the test configuration, with fakes for the commercetools APIs, the merchant client and the
- * gateway service unless given.
- */
 export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): PunchoutService => {
   const config = options.config ?? testConfig();
+  const logger = options.logger ?? fakeLogger();
+  vi.mocked(getConfig).mockReturnValue(config);
+  vi.mocked(getLogger).mockReturnValue(logger);
   const sessionApi = options.sessionApi ?? fakeSessionApi();
   const customerApi = options.customerApi ?? fakeCustomerApi();
   const cartApi = options.cartApi ?? fakeCartApi();
@@ -107,7 +106,6 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
   const productApi = options.productApi ?? fakeProductApi();
 
   return new PunchoutService({
-    config,
     commercetoolsClient: new CommercetoolsClient({
       projectKey: config.projectKey,
       clientId: config.clientId,
@@ -127,11 +125,42 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
     }),
     merchantClient: options.merchantClient ?? fakeMerchantClient(),
     punchoutGatewayService: options.punchoutGatewayService ?? fakePunchoutGatewayService(),
-    logger: options.logger ?? fakeLogger(),
   });
 };
 
 /**
- * The core server with a fake logger, for tests that register their own routes.
+ * The connector's instances for route tests: the punchout service and TradeCentric's, each one by default, with the
+ * API keys of the config helper.
  */
-export const createTestServer = (logger: Logger = fakeLogger()): Promise<FastifyInstance> => createServer({ logger });
+export const aConnector = (
+  options: { punchoutService?: PunchoutService; tradeCentricService?: TradeCentricService } = {},
+): ServerApp => {
+  const punchoutService = options.punchoutService ?? aPunchoutService();
+  const tradeCentricService =
+    options.tradeCentricService ??
+    new TradeCentricService({
+      tradeCentricClient: new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com', timeoutMs: 1_000 }),
+      merchantErrorUrl: testConfig().merchantErrorUrl,
+      punchoutService: () => punchoutService,
+    });
+
+  return {
+    hooks: {
+      merchantAuthentication: new ApiKeyAuthenticationHook(MERCHANT_INBOUND_API_KEY),
+      tradeCentricAuthentication: new ApiKeyAuthenticationHook(TRADECENTRIC_INBOUND_API_KEY),
+    },
+    services: { punchout: punchoutService, tradeCentric: tradeCentricService },
+  };
+};
+
+/**
+ * The core server with the connector's routes, and a fake logger, for tests of the routes.
+ */
+export const createTestServer = async (
+  logger: Logger = fakeLogger(),
+  app: ServerApp = aConnector(),
+): Promise<FastifyInstance> => {
+  vi.mocked(getLogger).mockReturnValue(logger);
+
+  return createServer(app);
+};

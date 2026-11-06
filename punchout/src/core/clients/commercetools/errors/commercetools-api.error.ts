@@ -8,9 +8,6 @@ export type CommercetoolsErrorEntry = {
   message?: string;
 } & Record<string, unknown>;
 
-/**
- * The body of a commercetools error response.
- */
 export type CommercetoolsErrorBody = {
   statusCode?: number;
   message?: string;
@@ -51,19 +48,19 @@ export class CommercetoolsApiError extends AppError {
  * Whether the platform SDK failed because commercetools answered with an error status, as opposed to a network error,
  * which carries the status 0.
  */
-export const isCommercetoolsHttpError = (cause: unknown): cause is CommercetoolsHttpError =>
-  typeof cause === 'object' &&
-  cause !== null &&
-  'statusCode' in cause &&
-  typeof cause.statusCode === 'number' &&
-  cause.statusCode >= 400;
+export const isCommercetoolsHttpError = (error: unknown): error is CommercetoolsHttpError =>
+  typeof error === 'object' &&
+  error !== null &&
+  'statusCode' in error &&
+  typeof error.statusCode === 'number' &&
+  error.statusCode >= 400;
 
 /**
  * Reads the commercetools error response of a fetch call that did not succeed.
  *
  * @param response a response with an error status.
  */
-export const readCommercetoolsApiError = async (response: Response): Promise<CommercetoolsApiError> => {
+export const getCommercetoolsApiError = async (response: Response): Promise<CommercetoolsApiError> => {
   const text = await response.text();
 
   return new CommercetoolsApiError({ statusCode: response.status, body: parseErrorBody(text) });

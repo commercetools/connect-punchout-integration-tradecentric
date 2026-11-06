@@ -1,13 +1,14 @@
-import { AccessLogHook } from '@core/libs/fastify/hooks/access-log.hook.js';
+import { accessLogHook } from '@core/libs/fastify/hooks/access-log.hook.js';
+import { getLogger } from '@core/libs/logger/get-logger.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 import { fakeLogger } from '@tests/helpers/server.helper.js';
 import Fastify from 'fastify';
 
 const serverWith = async (logger: Logger) => {
-  const server = Fastify({ logger: false });
-  const accessLogHook = new AccessLogHook(logger);
+  vi.mocked(getLogger).mockReturnValue(logger);
 
-  server.addHook('onResponse', accessLogHook.hook());
+  const server = Fastify({ logger: false });
+  server.addHook('onResponse', accessLogHook);
   server.get('/health', async () => ({ status: 'UP' }));
   server.get('/punchout-sessions/:id', async () => ({ id: 'ses-1' }));
 

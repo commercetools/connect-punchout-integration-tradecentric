@@ -1,0 +1,9 @@
+type: object
+required: [order_id]
+properties:
+  order_id:
+    type: string
+    description: |
+      The order number.
+
+      **Default:** the commercetools order id, when the order has no number. The order hook can give it one.

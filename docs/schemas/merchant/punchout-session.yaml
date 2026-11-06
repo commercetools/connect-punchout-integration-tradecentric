@@ -1,0 +1,22 @@
+type: object
+required: [id, operation, customerId, buyer, externalSessionId, expiresAt]
+properties:
+  id:
+    type: string
+  operation:
+    type: string
+    enum: [create, edit, inspect]
+  customerId:
+    type: string
+    description: The commercetools customer the buyer is. Use it to get the customer and sign them in.
+  buyer:
+    $ref: './buyer.yaml'
+  shippingAddress:
+    $ref: './address.yaml'
+  externalSessionId:
+    type: string
+    description: TradeCentric's own reference for the session.
+  expiresAt:
+    type: string
+    format: date-time
+    description: When the commercetools session expires, an hour after it opened.

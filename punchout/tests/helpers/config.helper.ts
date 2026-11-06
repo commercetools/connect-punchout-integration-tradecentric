@@ -18,13 +18,10 @@ export const testEnvironment = (overrides: Record<string, string> = {}): Record<
   MERCHANT_OUTBOUND_HMAC_KEY,
   MERCHANT_START_URL: 'https://shop.test/punchout/start',
   MERCHANT_ERROR_URL: 'https://shop.test/punchout/error',
-  MERCHANT_ORDER_URL: 'https://shop.test/api/punchout/purchase-orders',
+  MERCHANT_ORDER_HOOK_URL: 'https://shop.test/api/punchout/purchase-orders',
   TRADECENTRIC_INBOUND_API_KEY,
   ...overrides,
 });
 
-/**
- * A complete core configuration with test values.
- */
 export const testConfig = (overrides: Record<string, string> = {}): CoreConfig =>
   loadCoreConfig(testEnvironment(overrides));

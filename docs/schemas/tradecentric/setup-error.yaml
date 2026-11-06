@@ -1,0 +1,9 @@
+type: object
+required: [message]
+properties:
+  start_url:
+    type: string
+    format: uri
+    description: '`MERCHANT_ERROR_URL` with `?error=<type>` appended, when the buyer is refused.'
+  message:
+    type: string

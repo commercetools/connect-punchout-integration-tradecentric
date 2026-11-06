@@ -23,7 +23,7 @@ export type ReturnCartRequest = {
 };
 
 /**
- * One line of the return cart. `supplierauxid` carries the connector's external line id, which comes back on the
+ * One line of the return cart. `supplierauxid` carries the cart id and the id of the line, which come back on the
  * purchase order.
  */
 export type ReturnCartItem = {

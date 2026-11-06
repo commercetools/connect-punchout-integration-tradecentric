@@ -22,8 +22,8 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_OUTBOUND_HMAC_KEY: GeneratedKey(),
   MERCHANT_START_URL: SecureUrl(),
   MERCHANT_ERROR_URL: SecureUrl(),
-  MERCHANT_BUYER_URL: Type.Optional(SecureUrl()),
-  MERCHANT_ORDER_URL: Type.Optional(SecureUrl()),
+  MERCHANT_BUYER_HOOK_URL: Type.Optional(SecureUrl()),
+  MERCHANT_ORDER_HOOK_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
   PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
 });
@@ -71,13 +71,13 @@ export type CoreConfig = {
   /**
    * The buyer hook: an optional merchant endpoint that picks the customer for a buyer, or refuses the buyer.
    */
-  merchantBuyerUrl?: string;
+  merchantBuyerHookUrl?: string;
 
   /**
    * The order hook: an optional merchant endpoint that checks the cart built from a purchase order, before the
    * connector creates the order.
    */
-  merchantOrderUrl?: string;
+  merchantOrderHookUrl?: string;
 
   merchantTimeoutMs: number;
 
@@ -111,9 +111,22 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     merchantOutboundHmacKey: variables.MERCHANT_OUTBOUND_HMAC_KEY,
     merchantStartUrl: variables.MERCHANT_START_URL,
     merchantErrorUrl: variables.MERCHANT_ERROR_URL,
-    merchantBuyerUrl: variables.MERCHANT_BUYER_URL,
-    merchantOrderUrl: variables.MERCHANT_ORDER_URL,
+    merchantBuyerHookUrl: variables.MERCHANT_BUYER_HOOK_URL,
+    merchantOrderHookUrl: variables.MERCHANT_ORDER_HOOK_URL,
     merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
     purchaseOrderMaxCartAgeDays: variables.PURCHASE_ORDER_MAX_CART_AGE_DAYS,
   };
+};
+
+let coreConfig: CoreConfig | undefined;
+
+/**
+ * The core configuration from `process.env`, read the first time it is asked for and kept after that.
+ *
+ * @throws ErrorConfiguration naming every missing or invalid variable, never their values.
+ */
+export const getConfig = (): CoreConfig => {
+  coreConfig ??= loadCoreConfig();
+
+  return coreConfig;
 };

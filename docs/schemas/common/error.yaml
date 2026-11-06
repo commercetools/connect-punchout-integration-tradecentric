@@ -1,0 +1,19 @@
+type: object
+description: The commercetools error format.
+required: [statusCode, message, errors]
+properties:
+  statusCode:
+    type: integer
+  message:
+    type: string
+  errors:
+    type: array
+    items:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [InvalidInput, InvalidOperation, ResourceNotFound]
+        message:
+          type: string

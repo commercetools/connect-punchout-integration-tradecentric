@@ -1,0 +1,76 @@
+type: object
+additionalProperties: false
+required: [id]
+description: |
+  The line is a line item or a custom line item of the cart. Whatever the cart holds is turned into a plain value: an
+  enum gives its key, a localized text its value in the line's locale, a number or a boolean becomes text, a list gives
+  its first usable element, and empty text counts as nothing.
+
+  A line item reads its defaults from its variant attributes. A custom line item has no variant, so its defaults are
+  custom fields of the line itself, named like the attribute. A merchant that wants them needs a custom type for custom
+  line items with those fields.
+properties:
+  id:
+    type: string
+    minLength: 1
+    description: The id of the line item or custom line item in the cart.
+  leadTimeDays:
+    type: integer
+    minimum: 0
+    description: |
+      Sent to TradeCentric as `items[].data.lead_time`. It is a field of the line rather than of the product because
+      it depends on the address and the stock.
+
+      **Default:** the custom field `leadTimeDays` of the line, otherwise left out. It must be a number of days that
+      is not negative, and anything else counts as nothing.
+  product:
+    type: object
+    additionalProperties: false
+    description: What the e-procurement system sees of the product of the line.
+    properties:
+      description:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].description`.
+
+          **Default:** the line's `name` in the line's locale. The locale is the cart's locale when the name has a
+          value in it, otherwise the first English locale (`en` or `en-*`) that has one, otherwise the first locale
+          that has one. That locale is also sent to TradeCentric as `items[].language`. A name with no value in any
+          locale falls back to the SKU.
+      unitOfMeasure:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].uom`.
+
+          **Default:** the variant attribute `unitOfMeasure` (the custom field of a custom line item) → `EA`.
+      classification:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].classification`. TradeCentric requires one on every line.
+
+          **Default:** the variant attribute `classification` (the custom field of a custom line item) → `unknown`.
+      classificationScheme:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].classdomain`.
+
+          **Default:** the variant attribute `classificationScheme` → `UNSPSC` when the line has a classification,
+          otherwise left out. A line sent with the default classification `unknown` has no scheme.
+      manufacturerName:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].data.manufacturer`.
+
+          **Default:** the variant attribute `manufacturerName`, otherwise left out.
+      manufacturerPartNumber:
+        type: string
+        minLength: 1
+        description: |
+          Sent to TradeCentric as `items[].data.manufacturer_id`.
+
+          **Default:** the variant attribute `manufacturerPartNumber`, otherwise left out.

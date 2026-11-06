@@ -19,7 +19,7 @@ export type AddressDto = Static<typeof AddressDto>;
 /**
  * TradeCentric's purchase order (Purchase Order: Standard JSON payload).
  */
-export const PurchaseOrderDto = Type.Object({
+export const TradeCentricPurchaseOrderDraft = Type.Object({
   mode: Type.Optional(Text()),
   shared_secret: Type.Optional(Text()),
   header: Type.Object({
@@ -30,7 +30,6 @@ export const PurchaseOrderDto = Type.Object({
     shared_secret: Type.Optional(Text()),
     po_payload_id: Type.Optional(Text()),
     po_order_id: Text({ minLength: 1 }),
-    po_order_date: Text(),
     po_order_type: Type.Union([Type.Literal('new'), Type.Literal('update'), Type.Literal('delete')]),
     order_request_id: Type.Number(),
   }),
@@ -41,19 +40,12 @@ export const PurchaseOrderDto = Type.Object({
     tax: Type.Optional(Type.Number()),
     ship_to: Type.Optional(AddressDto),
     bill_to: Type.Optional(AddressDto),
-    contact: Type.Optional(
-      Type.Object({
-        deliver_to: Type.Optional(Text()),
-        email: Type.Optional(Text()),
-        phone: Type.Optional(Text()),
-      }),
-    ),
   }),
   items: Type.Array(
     Type.Object({
       line_number: Text({ minLength: 1 }),
       quantity: Type.Number(),
-      supplier_id: Type.Optional(Text()),
+      supplier_id: Text({ minLength: 1 }),
       supplier_aux_id: Type.Optional(Text()),
       unitprice: Type.Optional(Type.Number()),
       currency: Type.Optional(Text()),
@@ -67,9 +59,23 @@ export const PurchaseOrderDto = Type.Object({
     { minItems: 1, maxItems: MAX_LINES },
   ),
 });
-export type PurchaseOrderDto = Static<typeof PurchaseOrderDto>;
+export type TradeCentricPurchaseOrderDraft = Static<typeof TradeCentricPurchaseOrderDraft>;
+
+/**
+ * What TradeCentric expects back when the purchase order became an order: the merchant's order id.
+ */
+export type TradeCentricPurchaseOrderCreatedDto = {
+  order_id: string;
+};
+
+/**
+ * What TradeCentric expects back when the purchase order was refused: the reason.
+ */
+export type TradeCentricPurchaseOrderErrorDto = {
+  error: string;
+};
 
 /**
  * What TradeCentric expects back: the merchant's order id, or an error.
  */
-export type PurchaseOrderResponseDto = { order_id: string } | { error: string };
+export type TradeCentricPurchaseOrderDto = TradeCentricPurchaseOrderCreatedDto | TradeCentricPurchaseOrderErrorDto;

@@ -1,9 +1,6 @@
 import type { Middleware } from '@commercetools/ts-client';
 import type { SessionApi } from '@core/clients/commercetools/apis/session.api.js';
-import {
-  CommercetoolsClient,
-  type CommercetoolsClientOptions,
-} from '@core/clients/commercetools/commercetools.client.js';
+import { CommercetoolsClient, type CommercetoolsClientOpts } from '@core/clients/commercetools/commercetools.client.js';
 import {
   AUTH_URL,
   aSession,
@@ -24,7 +21,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const client = (overrides: Partial<CommercetoolsClientOptions> = {}) =>
+const client = (overrides: Partial<CommercetoolsClientOpts> = {}) =>
   new CommercetoolsClient({
     projectKey: PROJECT_KEY,
     clientId: CLIENT_ID,

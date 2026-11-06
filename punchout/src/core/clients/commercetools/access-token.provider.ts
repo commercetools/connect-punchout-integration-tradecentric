@@ -1,7 +1,7 @@
-import { readCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
-import { ErrorGeneral } from '@core/libs/errors/app.error.js';
+import { getCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import { convertTransportError } from '@core/clients/commercetools/errors/transport-error.js';
 
-export type AccessTokenProviderOptions = {
+export type AccessTokenProviderOpts = {
   authUrl: string;
   clientId: string;
   clientSecret: string;
@@ -23,22 +23,28 @@ const EXPIRY_MARGIN_MS = 60_000;
  */
 export class AccessTokenProvider {
   private token: { value: string; expiresAt: number } | undefined;
+  private readonly authUrl: string;
+  private readonly clientId: string;
+  private readonly clientSecret: string;
+  private readonly scope: string;
   private readonly now: () => number;
-  private readonly options: AccessTokenProviderOptions;
 
   /**
-   * @param options the API client's credentials and where to exchange them.
+   * @param opts the API client's credentials and where to exchange them.
    */
-  constructor(options: AccessTokenProviderOptions) {
-    this.options = options;
-    this.now = options.now ?? Date.now;
+  constructor(opts: AccessTokenProviderOpts) {
+    this.authUrl = opts.authUrl;
+    this.clientId = opts.clientId;
+    this.clientSecret = opts.clientSecret;
+    this.scope = opts.scope;
+    this.now = opts.now ?? Date.now;
   }
 
   /**
    * A valid access token, from the cache or from the auth server.
    *
    * @throws CommercetoolsApiError with the auth server's code, message and status when it refuses the credentials.
-   * @throws ErrorGeneral when the auth server cannot be reached.
+   * @throws ErrorGatewayTimeout, ErrorBadGateway or ErrorGeneral when the auth server does not answer.
    */
   async getToken(): Promise<string> {
     if (this.token && this.now() < this.token.expiresAt - EXPIRY_MARGIN_MS) {
@@ -61,21 +67,23 @@ export class AccessTokenProvider {
    * Exchanges the client credentials for a token.
    */
   private async requestToken(): Promise<{ value: string; expiresAt: number }> {
-    const { authUrl, clientId, clientSecret, scope } = this.options;
-    const body = new URLSearchParams({ grant_type: 'client_credentials', ...(scope ? { scope } : {}) });
-    const response = await fetch(`${authUrl.replace(/\/+$/, '')}/oauth/token`, {
+    const body = new URLSearchParams({
+      grant_type: 'client_credentials',
+      ...(this.scope ? { scope: this.scope } : {}),
+    });
+    const response = await fetch(`${this.authUrl.replace(/\/+$/, '')}/oauth/token`, {
       method: 'POST',
       headers: {
-        authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+        authorization: `Basic ${Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64')}`,
         'content-type': 'application/x-www-form-urlencoded',
       },
       body,
-    }).catch((cause: unknown) => {
-      throw new ErrorGeneral('The commercetools auth server could not be reached', { cause });
+    }).catch((error: unknown) => {
+      throw convertTransportError(error, 'commercetools auth server');
     });
 
     if (!response.ok) {
-      throw await readCommercetoolsApiError(response);
+      throw await getCommercetoolsApiError(response);
     }
 
     const json = (await response.json()) as { access_token: string; expires_in: number };

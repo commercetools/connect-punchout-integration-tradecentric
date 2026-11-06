@@ -1,21 +1,38 @@
-import type { BaseAddress, Cart, CartDraft, CartSetLineItemPriceAction, LineItem } from '@commercetools/platform-sdk';
-import { convertExternalLineIdToCartLine } from '@core/services/converters/external-line-id.converter.js';
-import type { Address, PurchaseOrder } from '@core/services/types/punchout.type.js';
+import type {
+  BaseAddress,
+  Cart,
+  CartChangeCustomLineItemMoneyAction,
+  CartDraft,
+  CartSetLineItemPriceAction,
+  CustomFields,
+  CustomFieldsDraft,
+  CustomLineItem,
+  CustomLineItemDraft,
+  LineItem,
+  LineItemDraft,
+  Money,
+} from '@commercetools/platform-sdk';
+import { matchOrderLines } from '@core/services/helpers/purchase-order.helper.js';
+import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
 
 /**
  * The cart a purchase order becomes. The purchase order gives the currency, the number, the addresses and the lines,
  * by SKU and quantity. The original cart, the one the buyer transferred, gives the customer context: the customer,
- * business unit, store, country, locale and shipping method, and the addresses when the purchase order has none. Each
- * line item is keyed by the position of its purchase order line, so the two can be matched afterwards.
+ * business unit, store, country, locale and shipping method, and the addresses when the purchase order has none. A line
+ * that comes from a line item of the original cart is a line item keyed by that line item's id, and gets its supply
+ * channel, distribution channel, inventory mode, external price and custom fields. A line that comes from a custom line
+ * item of the original cart is a custom line item, also keyed by its id. Any other line is a line item by SKU, without
+ * key.
  *
  * @param order the purchase order, with a SKU on every line.
  * @param originalCart the cart the purchase order comes from.
  */
 export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart: Cart): CartDraft => {
+  const matchedLines = matchOrderLines(order, originalCart);
   const shippingMethodId = originalCart.shippingInfo?.shippingMethod?.id;
 
   return {
-    currency: order.currency,
+    currency: order.amount.currencyCode,
     customerId: originalCart.customerId,
     businessUnit: originalCart.businessUnit
       ? { typeId: 'business-unit', key: originalCart.businessUnit.key }
@@ -23,87 +40,107 @@ export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart
     store: originalCart.store ? { typeId: 'store', key: originalCart.store.key } : undefined,
     country: originalCart.country,
     locale: originalCart.locale,
-    shippingAddress: order.shipTo ? convertAddressDraft(order.shipTo) : originalCart.shippingAddress,
-    billingAddress: order.billTo ? convertAddressDraft(order.billTo) : originalCart.billingAddress,
+    shippingAddress: order.shippingAddress ? convertAddressDraft(order.shippingAddress) : originalCart.shippingAddress,
+    billingAddress: order.billingAddress ? convertAddressDraft(order.billingAddress) : originalCart.billingAddress,
     shippingMethod: shippingMethodId ? { typeId: 'shipping-method', id: shippingMethodId } : undefined,
-    lineItems: order.lines.map((line, index) => ({ key: lineItemKey(index), sku: line.sku, quantity: line.quantity })),
+    lineItems: matchedLines
+      .filter(({ customLineItem }) => !customLineItem)
+      .map(({ line, lineItem }) => convertLineItemDraft(line, lineItem)),
+    customLineItems: matchedLines.flatMap(({ line, customLineItem }) =>
+      customLineItem ? [convertCustomLineItemDraft(line, customLineItem)] : [],
+    ),
     purchaseOrderNumber: order.poNumber,
     origin: 'Merchant',
   };
 };
 
 /**
- * The actions that give every line item the unit price of its purchase order line, as an external price, when its net
- * unit price differs. Prices are compared in cents, in the fraction digits of the line's currency.
- *
- * @param cart the cart `convertPurchaseOrderCartDraft` built, as commercetools priced it.
- * @param order the purchase order the cart was built from.
+ * The action that sets a unit price on a line item as an external price, in the currency of the line item.
  */
-export const convertExternalPriceActions = (cart: Cart, order: PurchaseOrder): CartSetLineItemPriceAction[] =>
-  order.lines.flatMap((line, index) => {
-    const lineItem = cart.lineItems.find((item) => item.key === lineItemKey(index));
-
-    if (!lineItem || line.unitPrice === undefined) {
-      return [];
-    }
-
-    return convertExternalPriceAction(lineItem, line.unitPrice);
-  });
-
-/**
- * The action that sets the purchase order's unit price on a line item, or none when the line item already has it.
- */
-const convertExternalPriceAction = (lineItem: LineItem, unitPrice: number): CartSetLineItemPriceAction[] => {
+export const convertExternalPriceAction = (lineItem: LineItem, unitPrice: Money): CartSetLineItemPriceAction => {
   const { currencyCode, fractionDigits } = lineItem.totalPrice;
-  const netTotalCents = lineItem.taxedPrice?.totalNet.centAmount ?? lineItem.totalPrice.centAmount;
 
-  const netUnitCents = Math.round(netTotalCents / lineItem.quantity);
-  const orderUnitCents = Math.round(unitPrice * 10 ** fractionDigits);
-
-  if (netUnitCents === orderUnitCents) {
-    return [];
-  }
-
-  return [
-    {
-      action: 'setLineItemPrice',
-      lineItemId: lineItem.id,
-      externalPrice: { type: 'centPrecision', currencyCode, centAmount: orderUnitCents, fractionDigits },
+  return {
+    action: 'setLineItemPrice',
+    lineItemId: lineItem.id,
+    externalPrice: {
+      type: 'centPrecision',
+      currencyCode,
+      centAmount: unitPrice.centAmount,
+      fractionDigits,
     },
-  ];
+  };
 };
 
 /**
- * The SKUs of the purchase order lines whose unit price has changed since the cart was transferred. A unit price is the
- * price of the product before tax and discounts, so it is the line item's price, not what its total works out to. The
- * line of the transferred cart comes from the line id the purchase order line carries, and lines without one, or whose
- * line id is not one of a line item, are left out because there is nothing to compare them with.
- *
- * @param originalCart the cart the buyer transferred.
- * @param cart the cart `convertPurchaseOrderCartDraft` built, as commercetools priced it now.
- * @param order the purchase order the cart was built from.
+ * The action that sets a unit price on a custom line item, in the currency of the custom line item.
  */
-export const findChangedPriceSkus = (originalCart: Cart, cart: Cart, order: PurchaseOrder): string[] =>
-  order.lines.flatMap((line, index) => {
-    const cartLine = line.lineId ? convertExternalLineIdToCartLine(line.lineId) : undefined;
-    const originalLineItem = cartLine ? originalCart.lineItems[cartLine.lineNumber - 1] : undefined;
-    const lineItem = cart.lineItems.find((item) => item.key === lineItemKey(index));
+export const convertCustomLineItemMoneyAction = (
+  customLineItem: CustomLineItem,
+  unitPrice: Money,
+): CartChangeCustomLineItemMoneyAction => {
+  const { currencyCode, fractionDigits } = customLineItem.totalPrice;
 
-    if (!originalLineItem || !lineItem) {
-      return [];
-    }
-
-    const { centAmount, currencyCode } = originalLineItem.price.value;
-    const unchanged =
-      lineItem.price.value.centAmount === centAmount && lineItem.price.value.currencyCode === currencyCode;
-
-    return unchanged ? [] : [line.sku ?? lineItem.variant.sku ?? lineItem.productId];
-  });
+  return {
+    action: 'changeCustomLineItemMoney',
+    customLineItemId: customLineItem.id,
+    money: {
+      type: 'centPrecision',
+      currencyCode,
+      centAmount: unitPrice.centAmount,
+      fractionDigits,
+    },
+  };
+};
 
 /**
- * The key of the line item built from the purchase order line at a position.
+ * The line item draft of a purchase order line. What the line item of the original cart had that decides stock and
+ * price carries over: its supply and distribution channels, inventory mode, external price and custom fields.
  */
-const lineItemKey = (index: number): string => `line-${index + 1}`;
+const convertLineItemDraft = (line: PurchaseOrderLine, original?: LineItem): LineItemDraft => ({
+  key: original?.id,
+  sku: line.product.sku,
+  quantity: line.quantity,
+  ...(original && {
+    supplyChannel: original.supplyChannel && {
+      typeId: 'channel',
+      id: original.supplyChannel.id,
+    },
+    distributionChannel: original.distributionChannel && {
+      typeId: 'channel',
+      id: original.distributionChannel.id,
+    },
+    inventoryMode: original.inventoryMode,
+    externalPrice: original.priceMode === 'ExternalPrice' ? original.price.value : undefined,
+    custom: convertCustomFieldsDraft(original.custom),
+  }),
+});
+
+/**
+ * The custom line item draft of a purchase order line that comes from a custom line item of the original cart. The
+ * purchase order gives the quantity and the unit price, if it has one.
+ */
+const convertCustomLineItemDraft = (line: PurchaseOrderLine, original: CustomLineItem): CustomLineItemDraft => ({
+  key: original.id,
+  name: original.name,
+  slug: original.slug,
+  quantity: line.quantity,
+  money: line.unitPrice ?? original.money,
+  taxCategory: original.taxCategory && {
+    typeId: 'tax-category',
+    id: original.taxCategory.id,
+  },
+  custom: convertCustomFieldsDraft(original.custom),
+});
+
+/**
+ * The custom fields of a resource as a draft of the same ones, or none when it has no custom fields.
+ */
+const convertCustomFieldsDraft = (custom?: CustomFields): CustomFieldsDraft | undefined =>
+  custom && {
+    type: { typeId: 'type', id: custom.type.id },
+    fields: custom.fields,
+  };
 
 /**
  * A purchase order address as a commercetools address. The address name, usually the site or the company, becomes the

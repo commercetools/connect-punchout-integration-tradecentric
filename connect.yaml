@@ -17,18 +17,18 @@ deployAs:
         - key: MERCHANT_ERROR_URL
           description: Merchant page that explains why a punchout session could not open. The connector appends ?error=<type>
           required: true
-        - key: MERCHANT_BUYER_URL
+        - key: MERCHANT_BUYER_HOOK_URL
           description: Buyer hook. Optional merchant endpoint that picks the customer for a buyer, or refuses the buyer
           required: false
-        - key: MERCHANT_ORDER_URL
-          description: Order hook. Optional merchant endpoint that checks the cart built from a purchase order before the connector creates the order
+        - key: MERCHANT_ORDER_HOOK_URL
+          description: Order hook. Optional merchant endpoint that creates the order from the cart built from a purchase order, and answers it. Without it, the connector creates the order
           required: false
         - key: TRADECENTRIC_API_URL
           description: TradeCentric API, https://connect.tradecentric.com in production or https://stage-connect.tradecentric.com in sandbox
           required: false
           default: https://connect.tradecentric.com
         - key: PURCHASE_ORDER_MAX_CART_AGE_DAYS
-          description: Optional. How many days after its creation a transferred cart's purchase order is accepted without its prices being compared again, and refused when a price changed after that. 60 by default. The cart's custom field purchaseOrderMaxAgeDays replaces it
+          description: Optional. How many days after its creation the prices of a transferred cart can still be adjusted to those of its purchase order, and refused when they differ after that. 60 by default. The cart's custom field purchaseOrderMaxAgeDays replaces it
           required: false
           default: "60"
       securedConfiguration:

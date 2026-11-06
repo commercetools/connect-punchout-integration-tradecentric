@@ -1,19 +1,19 @@
-import type { PurchaseOrderDto } from '@tradecentric/dtos/purchase-order.dto.js';
-import type { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import type { TradeCentricPurchaseOrderDraft } from '@tradecentric/dtos/purchase-order.dto.js';
+import type { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 
 /**
  * A session request as TradeCentric documents it (PunchOut: Standard JSON payload for session request).
  */
-export const aSetupRequest = (): SetupRequestDto => {
+export const aSetupRequest = (): TradeCentricPunchoutSessionDraft => {
   const request = {
     pos: 'ABCD1234efg567',
-    operation: 'create' as const,
     return_url: 'https://connect.tradecentric.com/gateway/link/api/id/ABCD1234efg567',
     params: {
       header: {},
       type: 'setuprequest',
       mode: 'production',
       body: {
+        operation: 'create' as const,
         data: {},
         contact: { email: 'contact@buyer.com', name: 'Contact Name', unique: 'contact.name' },
         buyercookie: 'SESSION-123456',
@@ -47,7 +47,6 @@ export const aSetupRequest = (): SetupRequestDto => {
  */
 export const aSandboxSetupRequest = () => ({
   pos: null,
-  operation: 'create',
   return_url: 'https://connect.tradecentric.com/gateway/link/api/id/fV6ae1e2e82fa51',
   redirect_url: 'https://connect.tradecentric.com/gateway/link/return/id/fV6ae1e2e82fa51/?redirect=1',
   params: {
@@ -55,6 +54,7 @@ export const aSandboxSetupRequest = () => ({
     type: 'setuprequest',
     mode: 'production',
     body: {
+      operation: 'create',
       data: {},
       contact: { data: [], email: 'contact@buyer.com', name: 'Contact Name', unique: 'contact.name' },
       buyercookie: '',
@@ -95,9 +95,9 @@ export const aPunchOut2GoSetupRequest = () => ({
       },
     },
     type: 'setuprequest',
-    operation: 'create',
     mode: 'test',
     body: {
+      operation: 'create',
       data: {
         User: 'jane.doe',
         UserEmail: 'jane.doe@example.com',
@@ -137,7 +137,7 @@ export const aPunchOut2GoSetupRequest = () => ({
 /**
  * A purchase order as TradeCentric documents it (Purchase Order: Standard JSON payload).
  */
-export const aPurchaseOrder = (): PurchaseOrderDto => {
+export const aPurchaseOrder = (): TradeCentricPurchaseOrderDraft => {
   const order = {
     mode: 'production',
     shared_secret: 'abracadabra',
@@ -149,7 +149,6 @@ export const aPurchaseOrder = (): PurchaseOrderDto => {
       shared_secret: 'password',
       po_payload_id: '93369535150910.10.57.136',
       po_order_id: 'PO-123',
-      po_order_date: '2022-11-18',
       po_order_type: 'new' as const,
       order_request_id: 12345678,
     },
@@ -183,14 +182,13 @@ export const aPurchaseOrder = (): PurchaseOrderDto => {
         country: 'United States',
         country_code: 'US',
       },
-      contact: { deliver_to: 'Contact Name', email: 'contact@buyer.com', phone: '888-555-1234' },
     },
     items: [
       {
         line_number: '101',
         quantity: 3,
         supplier_id: '45L017',
-        supplier_aux_id: 'CART12-ITEM123',
+        supplier_aux_id: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff.li-1',
         unitprice: 41.15,
         currency: 'USD',
         description: 'Low Arc Kitchen Faucet',

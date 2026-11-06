@@ -1,7 +1,6 @@
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
-import { ErrorInvalidInput, ErrorPunchoutRefused, ErrorUnauthorized } from '@core/libs/errors/app.error.js';
-import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
-import { aPunchoutService, createTestServer, fakeLogger } from '@tests/helpers/server.helper.js';
+import { ErrorInvalidInput, ErrorNotFound, ErrorUnauthorized } from '@core/libs/errors/app.error.js';
+import { aConnector, aPunchoutService, createTestServer, fakeLogger } from '@tests/helpers/server.helper.js';
 import {
   aPunchOut2GoSetupRequest,
   aPurchaseOrder,
@@ -9,7 +8,6 @@ import {
   aSetupRequest,
 } from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
-import { tradeCentricRoute } from '@tradecentric/tradecentric.route.js';
 import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 
 const API_KEY = 'tradecentric-api-key-0123456789abcdef';
@@ -18,7 +16,6 @@ const auth = { 'x-api-key': API_KEY };
 const app = async () => {
   const logger = fakeLogger();
   const punchoutService = aPunchoutService({ logger });
-  const server = await createTestServer(logger);
 
   vi.spyOn(punchoutService, 'createPunchoutSession').mockResolvedValue({
     startUrl: 'https://shop.test/punchout/start?session=ses-1',
@@ -27,15 +24,11 @@ const app = async () => {
 
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com', timeoutMs: 1_000 }),
+    merchantErrorUrl: 'https://shop.test/punchout/error',
     punchoutService: () => punchoutService,
   });
 
-  await server.register(tradeCentricRoute, {
-    prefix: '/tradecentric',
-    apiKeyAuthHook: new ApiKeyAuthenticationHook(API_KEY),
-    tradeCentricService,
-    logger,
-  });
+  const server = await createTestServer(logger, aConnector({ punchoutService, tradeCentricService }));
 
   return { server, punchoutService };
 };
@@ -116,7 +109,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
       expect.objectContaining({
         operation: 'create',
         externalSessionId: 'je6ae8af6217ffc',
-        buyer: { email: 'jane.doe@example.com', name: 'Jane Doe', uniqueId: 'jane.doe' },
+        buyer: { email: 'jane.doe@example.com', name: 'Jane Doe', id: 'jane.doe' },
       }),
     );
   });
@@ -125,7 +118,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
     // Arrange
     const { server, punchoutService } = await app();
     const payload = aSetupRequest();
-    delete payload.operation;
+    delete payload.params.body.operation;
 
     // Act
     const response = await server.inject({
@@ -145,12 +138,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
   test("it should answer a refused session with the merchant's error page, as TradeCentric expects", async () => {
     // Arrange
     const { server, punchoutService } = await app();
-    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(
-      new ErrorPunchoutRefused(
-        'The buyer is not a customer of the merchant',
-        'https://shop.test/punchout/error?error=unknown_buyer',
-      ),
-    );
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new ErrorNotFound('customer', 'jane.doe'));
 
     // Act
     const response = await server.inject({
@@ -168,7 +156,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
     });
   });
 
-  test("it should answer a refusal in TradeCentric's format", async () => {
+  test("it should answer any other session error with the merchant's error page, as TradeCentric expects", async () => {
     // Arrange
     const { server, punchoutService } = await app();
     vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new ErrorUnauthorized('Unknown buyer'));
@@ -182,12 +170,14 @@ describe('POST /tradecentric/punchout-sessions', () => {
     });
 
     // Assert
-    expect(response.statusCode).toBe(401);
-    expect(response.json()).toEqual({ message: 'Unknown buyer' });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      start_url: 'https://shop.test/punchout/error?error=unknown_error',
+      message: 'Unknown buyer',
+    });
   });
 
-  // TODO: restore with the API key check, once TradeCentric sends the x-api-key header.
-  test.skip('it should refuse a request without the TradeCentric API key', async () => {
+  test('it should refuse a request without the TradeCentric API key', async () => {
     // Arrange
     const { server } = await app();
 

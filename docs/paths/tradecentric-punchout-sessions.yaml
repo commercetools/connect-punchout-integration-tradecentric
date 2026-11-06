@@ -1,0 +1,72 @@
+post:
+  tags: [TradeCentric API]
+  operationId: createPunchoutSession
+  summary: Open a punchout session
+  description: |
+    TradeCentric calls it when a requisitioner opens the merchant's catalog from their e-procurement
+    system. The connector finds the buyer's commercetools customer (or lets the [buyer hook](#tag/Hooks/operation/buyerHook)
+    decide), creates the session in the commercetools Session API, where it lives for one hour, and answers the
+    merchant's start URL with the session id as `?session=<id>`.
+
+    A buyer that cannot be signed in is refused with the merchant's error page as `start_url`. This is the only
+    moment to refuse a buyer cleanly, because afterwards the requisitioner is already on the site.
+  security:
+    - tradeCentricKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../schemas/tradecentric/setup-request.yaml'
+        example:
+          pos: fV6ae1e2e82fa51
+          return_url: https://connect.tradecentric.com/gateway/link/api/id/fV6ae1e2e82fa51
+          params:
+            mode: production
+            body:
+              operation: create
+              contact: { email: jane@buyer.example, name: Jane Doe, unique: jdoe }
+              shipping:
+                data:
+                  address_name: Main Office
+                  shipping_street: 1 Main St
+                  shipping_city: New York
+                  shipping_state: NY
+                  shipping_zip: '10001'
+                  country_id: US
+            custom: { organisation_name: Buyer Inc., organisation_id: B-100 }
+  responses:
+    '200':
+      description: The session is open.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/setup-response.yaml'
+          example:
+            start_url: https://shop.example.com/punchout/start?session=3d6c9c1a
+    '400':
+      description: |
+        The buyer is refused, or the body is not valid. A refused buyer carries the merchant's error page as
+        `start_url`, with `?error=missing_buyer_identity` when the request has no buyer id and no email and `?error=unknown_buyer`
+        when no customer matches. An invalid body has a `message` and no `start_url`.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/setup-error.yaml'
+          example:
+            start_url: https://shop.example.com/punchout/error?error=unknown_buyer
+            message: The buyer is not a customer of the merchant
+    '502':
+      description: The buyer hook failed.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/setup-error.yaml'
+  x-codeSamples:
+    - lang: curl
+      label: curl
+      source: |
+        curl -X POST "$CONNECTOR_URL/tradecentric/punchout-sessions" \
+          -H "x-api-key: $TRADECENTRIC_INBOUND_API_KEY" \
+          -H "content-type: application/json" \
+          -d '{"return_url": "https://connect.tradecentric.com/gateway/link/api/id/fV6ae1e2e82fa51", "params": {"body": {"contact": {"email": "jane@buyer.example"}}}}'

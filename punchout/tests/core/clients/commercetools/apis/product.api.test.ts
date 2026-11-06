@@ -33,14 +33,8 @@ const productApi = () =>
     retry: { maxRetries: 0 },
   }).product;
 
-/**
- * A variant with a SKU.
- */
 const aVariant = (id: number, sku?: string): ProductVariant => ({ id, sku });
 
-/**
- * A published product with a master variant and other variants.
- */
 const aProductProjection = (masterVariant: ProductVariant, variants: ProductVariant[] = []): ProductProjection => ({
   id: 'prod-1',
   version: 1,
@@ -55,9 +49,6 @@ const aProductProjection = (masterVariant: ProductVariant, variants: ProductVari
   attributes: [],
 });
 
-/**
- * Answers the product projection query with the products and records the query arguments.
- */
 const productProjectionsEndpoint = (products: ProductProjection[]) => {
   const queries: URLSearchParams[] = [];
   const handler = http.get(PRODUCT_PROJECTIONS, ({ request }) => {

@@ -1,0 +1,32 @@
+get:
+  tags: [Merchant API]
+  operationId: getPunchoutSession
+  summary: Read a punchout session
+  description: |
+    The merchant site calls it when the requisitioner's browser arrives at the start URL,
+    to sign the buyer in as the commercetools customer and show itself in punchout mode.
+  security:
+    - merchantKey: []
+  parameters:
+    - $ref: '../parameters/session-id.yaml'
+  responses:
+    '200':
+      description: The session.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/merchant/punchout-session.yaml'
+    '400':
+      description: |
+        `InvalidOperation` when the session has expired, is not a punchout session or has no customer. The message
+        says which.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/common/error.yaml'
+    '404':
+      description: The session does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/common/error.yaml'

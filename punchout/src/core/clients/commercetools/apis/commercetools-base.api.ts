@@ -4,10 +4,11 @@ import {
   CommercetoolsApiError,
   isCommercetoolsHttpError,
 } from '@core/clients/commercetools/errors/commercetools-api.error.js';
-import { AppError, ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { convertTransportError } from '@core/clients/commercetools/errors/transport-error.js';
+import { AppError, ErrorNotFound } from '@core/libs/errors/app.error.js';
 
 /**
- * The resource a single-resource read names, so a 404 becomes an ErrorNotFound for it.
+ * The resource a single-resource lookup names, so a 404 becomes an ErrorNotFound for it.
  */
 export type NotFoundResource = {
   /**
@@ -35,30 +36,32 @@ export abstract class CommercetoolsBaseApi {
    * Runs a request and answers its body.
    *
    * @param request the platform SDK request to run.
-   * @param notFound the resource a single-resource read names, so a 404 becomes an ErrorNotFound.
+   * @param notFound the resource a single-resource lookup names, so a 404 becomes an ErrorNotFound.
    * @throws ErrorNotFound when `notFound` is given and commercetools answers 404.
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
-   * @throws ErrorGeneral when commercetools cannot be reached.
+   * @throws ErrorGatewayTimeout when the call times out.
+   * @throws ErrorBadGateway when the connection fails.
+   * @throws ErrorGeneral when the call fails for any other reason.
    */
   protected async executeRequest<T>(request: ApiRequest<T>, notFound?: NotFoundResource): Promise<T> {
     try {
       const response = await request.execute();
 
       return response.body;
-    } catch (cause: unknown) {
-      if (notFound && isCommercetoolsHttpError(cause) && cause.statusCode === 404) {
-        throw new ErrorNotFound(notFound.resource, notFound.id, { cause });
+    } catch (error: unknown) {
+      if (notFound && isCommercetoolsHttpError(error) && error.statusCode === 404) {
+        throw new ErrorNotFound(notFound.resource, notFound.id, { cause: error });
       }
 
-      if (isCommercetoolsHttpError(cause)) {
-        throw new CommercetoolsApiError(cause, { cause });
+      if (isCommercetoolsHttpError(error)) {
+        throw new CommercetoolsApiError(error, { cause: error });
       }
 
-      if (cause instanceof AppError) {
-        throw cause;
+      if (error instanceof AppError) {
+        throw error;
       }
 
-      throw new ErrorGeneral('The commercetools API could not be reached', { cause });
+      throw convertTransportError(error, 'commercetools API');
     }
   }
 }

@@ -1,36 +1,33 @@
 import type { PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
+import { usd } from '@tests/helpers/cart.fixtures.js';
 
 /**
- * The id of the cart the fixtures transfer, `aCart`'s, and the external line id its first line got.
+ * The id of the cart the fixtures transfer, `aCart`'s.
  */
 export const ORIGINAL_CART_ID = 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff';
-export const ORIGINAL_LINE_ID = 'a1b2c3d4e5f647118899aabbccddeeff-1';
 
 /**
- * A line of a purchase order: one unit of `SKU-1` at 100.00, from the first line of the transferred cart.
+ * A purchase order line for the first line of the transferred cart.
  */
-export const aPurchaseOrderLine = (overrides: Partial<PurchaseOrderLine> = {}): PurchaseOrderLine => ({
-  lineNumber: '1',
+export const aPurchaseOrderLine = ({ product, ...overrides }: Partial<PurchaseOrderLine> = {}): PurchaseOrderLine => ({
+  externalLineNumber: '1',
   quantity: 1,
-  sku: 'SKU-1',
-  lineId: ORIGINAL_LINE_ID,
-  unitPrice: 100,
-  description: 'Crane hook',
-  unitOfMeasure: 'EA',
+  lineItemId: 'li-1',
+  unitPrice: usd(10000),
+  product: { sku: 'SKU-1', description: 'Crane hook', unitOfMeasure: 'EA', ...product },
   ...overrides,
 });
 
 /**
- * An approved purchase order in core's vocabulary, as a gateway hands it over, with one line.
+ * An approved purchase order in core's vocabulary, as a gateway hands it over.
  */
 export const aCorePurchaseOrder = (overrides: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
   externalId: '1001',
   poNumber: 'PO-123',
-  orderDate: '2026-10-30T09:00:00Z',
   type: 'new',
-  currency: 'USD',
-  total: 100,
-  shipTo: {
+  cartId: ORIGINAL_CART_ID,
+  amount: usd(10000),
+  shippingAddress: {
     id: 'Main',
     name: 'Main Office',
     streets: '8401 Mayland Dr #5889',
@@ -40,7 +37,6 @@ export const aCorePurchaseOrder = (overrides: Partial<PurchaseOrder> = {}): Purc
     country: 'United States',
     countryCode: 'US',
   },
-  lines: [aPurchaseOrderLine()],
-  extras: {},
+  lineItems: [aPurchaseOrderLine()],
   ...overrides,
 });

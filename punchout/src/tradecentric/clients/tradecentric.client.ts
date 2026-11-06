@@ -1,7 +1,7 @@
 import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 import type { ReturnCartRequest, ReturnCartResponse } from '@tradecentric/clients/types/return-cart.type.js';
 
-export type TradeCentricClientOptions = {
+export type TradeCentricClientOpts = {
   /**
    * TradeCentric's API, such as `https://connect.tradecentric.com`.
    */
@@ -18,23 +18,27 @@ export type TradeCentricClientOptions = {
  * types is `TradeCentricService`'s job.
  */
 export class TradeCentricClient {
-  private readonly options: TradeCentricClientOptions;
+  private readonly apiUrl: string;
+  private readonly timeoutMs: number;
 
   /**
-   * @param options TradeCentric's API URL and the timeout of each call.
+   * @param opts TradeCentric's API URL and the timeout of each call.
    */
-  constructor(options: TradeCentricClientOptions) {
-    this.options = options;
+  constructor(opts: TradeCentricClientOpts) {
+    this.apiUrl = opts.apiUrl;
+    this.timeoutMs = opts.timeoutMs;
   }
 
   /**
    * Posts a return cart to the session's return path, handing the cart back to the buyer's e-procurement system.
    *
-   * @param returnPath the path of the `return_url` TradeCentric sent in the session request.
+   * @param externalSessionId TradeCentric's own reference for the session, the last segment of the return path.
    * @param request the cart, in TradeCentric's format.
    * @throws ErrorBadGateway when TradeCentric cannot be reached or answers with an error status.
    */
-  async sendReturnCart(returnPath: string, request: ReturnCartRequest): Promise<ReturnCartResponse> {
+  async sendReturnCart(externalSessionId: string, request: ReturnCartRequest): Promise<ReturnCartResponse> {
+    const returnPath = `/gateway/link/api/id/${encodeURIComponent(externalSessionId)}`;
+
     return this.post<ReturnCartResponse>(this.resourceUrl(returnPath), request);
   }
 
@@ -49,9 +53,9 @@ export class TradeCentricClient {
         accept: 'application/json',
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.options.timeoutMs),
-    }).catch((cause: unknown) => {
-      throw new ErrorBadGateway('TradeCentric could not be reached', { cause, privateFields: { url } });
+      signal: AbortSignal.timeout(this.timeoutMs),
+    }).catch((error: unknown) => {
+      throw new ErrorBadGateway('TradeCentric could not be reached', { cause: error, privateFields: { url } });
     });
 
     if (!response.ok) {
@@ -67,6 +71,6 @@ export class TradeCentricClient {
    * The absolute URL of a TradeCentric resource.
    */
   private resourceUrl(path: string): string {
-    return `${this.options.apiUrl.replace(/\/+$/, '')}${path}`;
+    return `${this.apiUrl.replace(/\/+$/, '')}${path}`;
   }
 }

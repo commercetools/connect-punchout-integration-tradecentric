@@ -1,0 +1,7 @@
+type: object
+required: [redirectUrl]
+properties:
+  redirectUrl:
+    type: string
+    format: uri
+    description: Redirect the browser here. It takes the requisitioner back to their e-procurement system.

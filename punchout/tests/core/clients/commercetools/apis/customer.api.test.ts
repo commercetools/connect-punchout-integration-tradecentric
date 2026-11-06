@@ -31,7 +31,82 @@ const customerApi = () =>
     correlationId: () => undefined,
   }).customer;
 
+const A_UUID = '3d6c9c1a-5b1e-4f1e-9a57-0c8f2d1e7b11';
 const aCustomer = { id: 'cus-1', version: 1, email: 'Contact@Buyer.com' };
+
+describe('DefaultCustomerApi.findByIdOrKey', () => {
+  test('it should look the customer up by id or key in one query when the text is a UUID', async () => {
+    // Arrange
+    const wheres: (string | null)[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.get(CUSTOMERS, ({ request }) => {
+        wheres.push(new URL(request.url).searchParams.get('where'));
+
+        return HttpResponse.json({ results: [aCustomer], count: 1, offset: 0, limit: 1 });
+      }),
+    );
+
+    // Act
+    const customer = await customerApi().findByIdOrKey(A_UUID);
+
+    // Assert
+    expect(customer?.id).toBe('cus-1');
+    expect(wheres).toEqual([`id="${A_UUID}" or key="${A_UUID}"`]);
+  });
+
+  test('it should look the customer up by key only when the text is not a UUID, as an id predicate needs one', async () => {
+    // Arrange
+    const wheres: (string | null)[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.get(CUSTOMERS, ({ request }) => {
+        wheres.push(new URL(request.url).searchParams.get('where'));
+
+        return HttpResponse.json({ results: [aCustomer], count: 1, offset: 0, limit: 1 });
+      }),
+    );
+
+    // Act
+    await customerApi().findByIdOrKey('jane.doe');
+
+    // Assert
+    expect(wheres).toEqual(['key="jane.doe"']);
+  });
+
+  test('it should answer undefined when no customer has the id or key', async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.get(CUSTOMERS, () => HttpResponse.json({ results: [], count: 0, offset: 0, limit: 1 })),
+    );
+
+    // Act
+    const customer = await customerApi().findByIdOrKey('nobody');
+
+    // Assert
+    expect(customer).toBeUndefined();
+  });
+
+  test('it should escape quotes, so the id cannot change the predicate', async () => {
+    // Arrange
+    const wheres: (string | null)[] = [];
+    server.use(
+      tokenEndpoint().handler,
+      http.get(CUSTOMERS, ({ request }) => {
+        wheres.push(new URL(request.url).searchParams.get('where'));
+
+        return HttpResponse.json({ results: [], count: 0, offset: 0, limit: 1 });
+      }),
+    );
+
+    // Act
+    await customerApi().findByIdOrKey('a" or id is defined or id="b');
+
+    // Assert
+    expect(wheres).toEqual(['key="a\\" or id is defined or id=\\"b"']);
+  });
+});
 
 describe('DefaultCustomerApi.findByEmail', () => {
   test('it should look the customer up by its lowercased email', async () => {

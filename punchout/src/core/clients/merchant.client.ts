@@ -1,12 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { ErrorBadGateway, ErrorInvalidInput } from '@core/libs/errors/app.error.js';
 import { CORRELATION_ID_HEADER } from '@core/libs/fastify/context/correlation-id.plugin.js';
 import { SIGNATURE_HEADER, signBody } from '@core/libs/security/authentication/hmac.js';
 
-export type MerchantClientOptions = {
+export type MerchantClientOpts = {
   hmacKey: string;
   timeoutMs: number;
   /**
-   * The correlation id of the request being served, if any.
+   * The correlation id of the request being served, if any. A new one is generated otherwise.
    */
   correlationId: () => string | undefined;
   /**
@@ -17,16 +18,23 @@ export type MerchantClientOptions = {
 
 /**
  * Calls the merchant's endpoints. Every call is a JSON POST signed with the shared HMAC key, so the merchant knows it
- * comes from the connector and was not altered, and carries the correlation id of the request being served.
+ * comes from the connector and was not altered, and always carries a correlation id: the one of the request being
+ * served, else a new one.
  */
 export class MerchantClient {
-  private readonly options: MerchantClientOptions;
+  private readonly hmacKey: string;
+  private readonly timeoutMs: number;
+  private readonly correlationId: () => string | undefined;
+  private readonly now: () => number;
 
   /**
-   * @param options the HMAC key and how long to wait for the merchant.
+   * @param opts the HMAC key and how long to wait for the merchant.
    */
-  constructor(options: MerchantClientOptions) {
-    this.options = options;
+  constructor(opts: MerchantClientOpts) {
+    this.hmacKey = opts.hmacKey;
+    this.timeoutMs = opts.timeoutMs;
+    this.correlationId = opts.correlationId;
+    this.now = opts.now ?? Date.now;
   }
 
   /**
@@ -39,19 +47,19 @@ export class MerchantClient {
    */
   async post<TAnswer>(url: string, payload: unknown): Promise<TAnswer> {
     const body = JSON.stringify(payload);
-    const timestamp = Math.floor((this.options.now ?? Date.now)() / 1000);
-    const correlationId = this.options.correlationId();
+    const timestamp = Math.floor(this.now() / 1000);
+    const correlationId = this.correlationId() ?? randomUUID();
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        [SIGNATURE_HEADER]: signBody(body, this.options.hmacKey, timestamp),
-        ...(correlationId ? { [CORRELATION_ID_HEADER]: correlationId } : {}),
+        [SIGNATURE_HEADER]: signBody(body, this.hmacKey, timestamp),
+        [CORRELATION_ID_HEADER]: correlationId,
       },
       body,
-      signal: AbortSignal.timeout(this.options.timeoutMs),
-    }).catch((cause: unknown) => {
-      throw new ErrorBadGateway('The merchant could not be reached', { cause, privateFields: { url } });
+      signal: AbortSignal.timeout(this.timeoutMs),
+    }).catch((error: unknown) => {
+      throw new ErrorBadGateway('The merchant could not be reached', { cause: error, privateFields: { url } });
     });
 
     if (response.status >= 400 && response.status < 500) {

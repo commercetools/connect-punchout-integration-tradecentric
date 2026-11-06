@@ -1,6 +1,6 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
-import { ErrorGeneral, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorBadGateway, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import { aCart, usd } from '@tests/helpers/cart.fixtures.js';
 import {
   AUTH_URL,
@@ -88,7 +88,7 @@ describe('DefaultCartApi.get', () => {
     });
   });
 
-  test('it should fail as a general error when commercetools cannot be reached', async () => {
+  test('it should fail as a bad gateway when commercetools cannot be reached', async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -99,7 +99,7 @@ describe('DefaultCartApi.get', () => {
     const act = cartApi().get('cart-1');
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
+    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
   });
 });
 
@@ -202,6 +202,93 @@ describe('DefaultCartApi.update', () => {
       httpStatus: 400,
       message: 'No line item li-9',
     });
+  });
+});
+
+describe('DefaultCartApi.update with retryOnConflict', () => {
+  const conflict = () => commercetoolsError(409, 'ConcurrentModification', 'Object [cart-2] has a different version');
+
+  test('it should get the cart again and post the actions at its version when the version is outdated', async () => {
+    // Arrange
+    const bodies: unknown[] = [];
+    let posts = 0;
+    server.use(
+      tokenEndpoint().handler,
+      http.get(`${CARTS}/cart-2`, () => HttpResponse.json(aCart({ id: 'cart-2', version: 5 }))),
+      http.post(`${CARTS}/cart-2`, async ({ request }) => {
+        bodies.push(await request.json());
+        posts += 1;
+
+        return posts === 1 ? conflict() : HttpResponse.json(aCart({ id: 'cart-2', version: 6 }));
+      }),
+    );
+
+    // Act
+    const cart = await cartApi().update({ id: 'cart-2', version: 3 }, [{ action: 'freezeCart' }], {
+      retryOnConflict: true,
+    });
+
+    // Assert
+    expect(cart.version).toBe(6);
+    expect(bodies).toEqual([
+      { version: 3, actions: [{ action: 'freezeCart' }] },
+      { version: 5, actions: [{ action: 'freezeCart' }] },
+    ]);
+  });
+
+  test('it should answer the conflict when it is not asked to retry', async () => {
+    // Arrange
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${CARTS}/cart-2`, () => conflict()),
+    );
+
+    // Act
+    const act = cartApi().update({ id: 'cart-2', version: 3 }, [{ action: 'freezeCart' }]);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, httpStatus: 409 });
+  });
+
+  test('it should answer the conflict when the cart keeps changing', async () => {
+    // Arrange
+    let posts = 0;
+    server.use(
+      tokenEndpoint().handler,
+      http.get(`${CARTS}/cart-2`, () => HttpResponse.json(aCart({ id: 'cart-2', version: 5 }))),
+      http.post(`${CARTS}/cart-2`, () => {
+        posts += 1;
+
+        return conflict();
+      }),
+    );
+
+    // Act
+    const act = cartApi().update({ id: 'cart-2', version: 3 }, [{ action: 'freezeCart' }], { retryOnConflict: true });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ constructor: CommercetoolsApiError, httpStatus: 409 });
+    expect(posts).toBe(4);
+  });
+
+  test('it should not retry an error that is not a conflict', async () => {
+    // Arrange
+    let posts = 0;
+    server.use(
+      tokenEndpoint().handler,
+      http.post(`${CARTS}/cart-2`, () => {
+        posts += 1;
+
+        return commercetoolsError(400, 'InvalidOperation', 'No line item li-9');
+      }),
+    );
+
+    // Act
+    const act = cartApi().update({ id: 'cart-2', version: 3 }, [], { retryOnConflict: true });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ code: 'InvalidOperation', httpStatus: 400 });
+    expect(posts).toBe(1);
   });
 });
 

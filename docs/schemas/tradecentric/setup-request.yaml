@@ -1,0 +1,146 @@
+type: object
+description: |
+  TradeCentric's standard JSON session request. Only the fields the connector reads are listed, and anything else
+  is accepted and kept on the session. TradeCentric sends `null` for the fields it leaves empty, and every
+  optional field accepts it.
+required: [return_url, params]
+properties:
+  pos:
+    type:
+      - string
+      - 'null'
+    description: |
+      TradeCentric's key for the session, echoed in every later message.
+
+      **Default:** the last segment of `return_url`, such as `fV6ae1e2e82fa51` in
+      `…/gateway/link/api/id/fV6ae1e2e82fa51`.
+  return_url:
+    type: string
+    format: uri
+    description: Where the cart goes back to TradeCentric. The connector reads only the session id from its last segment, when `pos` is not sent.
+  redirect_url:
+    type:
+      - string
+      - 'null'
+    format: uri
+    description: Kept untouched in the session's additional data.
+  params:
+    type: object
+    required: [body]
+    properties:
+      mode:
+        type:
+          - string
+          - 'null'
+        description: Kept untouched in the session's additional data.
+      body:
+        type: object
+        properties:
+          operation:
+            type:
+              - string
+              - 'null'
+            enum: [create, edit, inspect, null]
+            default: create
+          contact:
+            type:
+              - object
+              - 'null'
+            properties:
+              email:
+                type:
+                  - string
+                  - 'null'
+                description: |
+                  Identifies the commercetools customer when the buyer has no `unique` id, or no customer has it.
+
+                  **Default:** none. Without an email and a `unique` id the session is refused with
+                  `missing_buyer_identity`, unless the buyer hook decides.
+              name:
+                type:
+                  - string
+                  - 'null'
+                description: Kept on the buyer.
+              unique:
+                type:
+                  - string
+                  - 'null'
+                description: The buyer's id in the e-procurement system, stable across sessions. Kept on the buyer as `id`.
+          buyercookie:
+            type:
+              - string
+              - 'null'
+            description: Kept untouched in the session's additional data.
+          shipping:
+            type:
+              - object
+              - 'null'
+            description: |
+              Becomes the session's `shippingAddress`, but only when `shipping_street`, `shipping_city`, `shipping_zip`
+              and `country_id` are all present. Otherwise the session has no `shippingAddress`.
+            required: [data]
+            properties:
+              data:
+                type: object
+                properties:
+                  address_name:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_id:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_street:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_city:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_state:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_zip:
+                    type:
+                      - string
+                      - 'null'
+                  shipping_country:
+                    type:
+                      - string
+                      - 'null'
+                    description: |
+                      The country's name.
+
+                      **Default:** `country_id`.
+                  country_id:
+                    type:
+                      - string
+                      - 'null'
+                    description: The country code, such as `US`.
+          items:
+            type:
+              - array
+              - 'null'
+            maxItems: 1000
+            items: {}
+            description: Kept untouched in the session's additional data.
+      custom:
+        type:
+          - object
+          - array
+          - 'null'
+        description: TradeCentric sends an empty array when there are no custom fields.
+        properties:
+          organisation_name:
+            type:
+              - string
+              - 'null'
+            description: |
+              The buyer's organization name. The buyer has an organization only when this is present.
+          organisation_id:
+            type:
+              - string
+              - 'null'

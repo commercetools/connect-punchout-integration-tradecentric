@@ -1,308 +1,184 @@
-import type { Cart } from '@commercetools/platform-sdk';
+import type { Cart, CartUpdateAction, CustomLineItem, LineItem, Money, Order } from '@commercetools/platform-sdk';
+import type { CustomerSummary } from '@core/clients/commercetools/apis/customer.api.js';
 import type { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import type { MerchantClient } from '@core/clients/merchant.client.js';
-import type { CoreConfig } from '@core/config/config.js';
+import { getConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
 import {
   ErrorBadGateway,
   ErrorInvalidInput,
   ErrorInvalidOperation,
   ErrorNotFound,
-  ErrorPunchoutRefused,
 } from '@core/libs/errors/app.error.js';
-import type { Logger } from '@core/libs/logger/logger.type.js';
-import { convertCartTransfer } from '@core/services/converters/cart-transfer.converter.js';
-import { convertExternalLineIdToCartLine } from '@core/services/converters/external-line-id.converter.js';
+import { getLogger } from '@core/libs/logger/get-logger.js';
+import { convertPunchoutCart } from '@core/services/converters/punchout-cart.converter.js';
 import {
-  convertExternalPriceActions,
+  convertCustomLineItemMoneyAction,
+  convertExternalPriceAction,
   convertPurchaseOrderCartDraft,
-  findChangedPriceSkus,
 } from '@core/services/converters/purchase-order.converter.js';
-import { readCartFields } from '@core/services/readers/cart-fields.reader.js';
-import { readPurchaseOrderMaxAgeDays } from '@core/services/readers/purchase-order-max-age.reader.js';
+import {
+  findOrderLine,
+  findPurchaseOrderLinesOutsideCart,
+  matchLineItemExpectedPrice,
+} from '@core/services/helpers/purchase-order.helper.js';
 import type {
-  CartTransfer,
-  CartTransferLineRequest,
-  CartTransferRequest,
+  Buyer,
+  PunchoutCartDraft,
+  PunchoutCartResult,
   PunchoutSession,
   PunchoutSessionDraft,
+  PunchoutSessionResult,
   PurchaseOrder,
+  PurchaseOrderResult,
 } from '@core/services/types/punchout.type.js';
 
-export type PunchoutServiceDependencies = {
-  config: CoreConfig;
+export type PunchoutServiceOpts = {
   commercetoolsClient: CommercetoolsClient;
   merchantClient: MerchantClient;
   punchoutGatewayService: PunchoutGatewayService;
-  logger: Logger;
 };
 
 /**
- * The PunchOut flow: the three steps of the README, whichever gateway is on the other side. The gateway's routes call
- * `createPunchoutSession` and `createPurchaseOrder`; the punchout session routes call the rest.
+ * The PunchOut flow, whichever gateway is on the other side.
  */
 export class PunchoutService {
-  protected readonly dependencies: PunchoutServiceDependencies;
+  private readonly commercetoolsClient: CommercetoolsClient;
+  private readonly merchantClient: MerchantClient;
+  private readonly punchoutGatewayService: PunchoutGatewayService;
 
-  /**
-   * @param dependencies the systems the flow talks to.
-   */
-  constructor(dependencies: PunchoutServiceDependencies) {
-    this.dependencies = dependencies;
+  constructor(opts: PunchoutServiceOpts) {
+    this.commercetoolsClient = opts.commercetoolsClient;
+    this.merchantClient = opts.merchantClient;
+    this.punchoutGatewayService = opts.punchoutGatewayService;
   }
 
   /**
-   * Step 1: finds the buyer's commercetools customer by email, keeps the session in the commercetools Session API,
+   * Finds the buyer's commercetools customer by id or email, keeps the session in the commercetools Session API,
    * where it expires within the hour, and answers the merchant's start URL with the session id.
    *
-   * @throws ErrorPunchoutRefused when the buyer has no email or no customer has it.
+   * @throws ErrorInvalidInput when the buyer has no id and no email.
+   * @throws ErrorNotFound when no customer matches the buyer's id or email.
    */
-  async createPunchoutSession(draft: PunchoutSessionDraft): Promise<{ startUrl: string }> {
-    const { commercetoolsClient, config, logger } = this.dependencies;
+  async createPunchoutSession(draft: PunchoutSessionDraft): Promise<PunchoutSessionResult> {
+    const customer = await this.findCustomer(draft.buyer);
 
-    const customerId = await this.findBuyerCustomerId(draft);
-
-    const session = await commercetoolsClient.session.create({
+    const session = await this.commercetoolsClient.session.create({
       metadata: { punchout: draft },
-      customer: { customerRef: { id: customerId } },
+      customer: { customerRef: { id: customer.id } },
     });
 
-    const startUrl = new URL(config.merchantStartUrl);
-    startUrl.searchParams.set('session', session.id);
+    getLogger().info({ sessionId: session.id, externalSessionId: draft.externalSessionId }, 'Punchout session created');
 
-    logger.info({ sessionId: session.id, externalSessionId: draft.externalSessionId }, 'Punchout session created');
-
-    return { startUrl: startUrl.toString() };
+    return { startUrl: this.buildStartUrl(session.id) };
   }
 
   /**
-   * The id of the commercetools customer whose email the buyer has.
+   * Gets the Punchout session
    *
-   * @throws ErrorPunchoutRefused when the buyer has no email or no customer has it.
-   */
-  private async findBuyerCustomerId(draft: PunchoutSessionDraft): Promise<string> {
-    const email = draft.buyer.email;
-
-    if (!email) {
-      throw new ErrorPunchoutRefused('The buyer has no email to sign in with', this.errorUrl('missing_buyer_email'));
-    }
-
-    const customer = await this.dependencies.commercetoolsClient.customer.findByEmail(email);
-
-    if (!customer) {
-      throw new ErrorPunchoutRefused('The buyer is not a customer of the merchant', this.errorUrl('unknown_buyer'), {
-        privateFields: { externalSessionId: draft.externalSessionId },
-      });
-    }
-
-    return customer.id;
-  }
-
-  /**
-   * The merchant's error page for one kind of refusal, such as `unknown_buyer`.
-   */
-  private errorUrl(errorType: string): string {
-    const errorUrl = new URL(this.dependencies.config.merchantErrorUrl);
-    errorUrl.searchParams.set('error', errorType);
-
-    return errorUrl.toString();
-  }
-
-  /**
-   * Step 1, merchant side: the session the start URL names, for the merchant site to sign the buyer in.
-   *
-   * @throws ErrorNotFound when the session does not exist, has expired or is not a punchout session.
+   * @throws ErrorNotFound when the session does not exist.
+   * @throws ErrorInvalidOperation when the session has expired, is not a punchout session or has no customer.
    */
   async getPunchoutSession(sessionId: string): Promise<PunchoutSession> {
-    const { punchoutSession } = await this.readPunchoutSession(sessionId);
+    const session = await this.commercetoolsClient.session.get(sessionId);
 
-    return punchoutSession;
-  }
-
-  /**
-   * The commercetools session behind a punchout session, and the punchout session the merchant sees.
-   *
-   * @throws ErrorNotFound when the session does not exist, has expired or is not a punchout session.
-   */
-  private async readPunchoutSession(
-    sessionId: string,
-  ): Promise<{ session: Session; punchoutSession: PunchoutSession }> {
-    const session = await this.dependencies.commercetoolsClient.session.get(sessionId);
     const draft = session.metadata.punchout;
 
     const customerId = session.customer?.customerRef.id;
 
-    if (session.state !== 'ACTIVE' || !isPunchoutSessionDraft(draft) || !customerId) {
-      throw new ErrorNotFound('punchout session', sessionId);
+    if (session.state !== 'ACTIVE') {
+      throw new ErrorInvalidOperation(`The session is ${session.state}, and only an active session can be used`);
     }
 
-    return { session, punchoutSession: convertPunchoutSession(session, draft, customerId) };
+    if (!isPunchoutSessionDraft(draft)) {
+      throw new ErrorInvalidOperation('The session is not a punchout session');
+    }
+
+    if (!customerId) {
+      throw new ErrorInvalidOperation('The punchout session has no customer');
+    }
+
+    return convertPunchoutSession(session, draft, customerId);
   }
 
   /**
-   * Step 2: reads the buyer's cart, sends it to the gateway and answers where to send the browser. A session transfers
-   * one cart: sending the same cart again answers the same redirect URL without sending it twice.
+   * Reads the buyer's cart, sends it to the gateway and answers where to send the browser. A session transfers
+   * one cart: sending it again is refused, so it is never sent twice. The cart is frozen once the gateway has it, so
+   * nobody changes it.
    *
-   * @param sessionId the punchout session.
-   * @param request the cart id and what the merchant says about its lines, shipping and tax.
+   * @param draft the cart id and what the merchant says about its lines.
    * @throws ErrorNotFound when the session or the cart does not exist, or the cart is not the buyer's.
-   * @throws ErrorInvalidOperation when the session already sent another cart, the cart is no longer active or a line has
-   * no classification.
-   * @throws ErrorInvalidInput when the request names a line the cart does not have.
+   * @throws ErrorInvalidOperation when the session has expired, is not a punchout session or has no customer, the
+   * session already sent a cart, the cart is neither active nor frozen.
+   * @throws ErrorBadGateway when the gateway refuses or fails.
    */
-  async createCartTransfer(sessionId: string, request: CartTransferRequest): Promise<{ redirectUrl: string }> {
-    const { logger, punchoutGatewayService } = this.dependencies;
+  async transferCart(sessionId: string, draft: PunchoutCartDraft): Promise<PunchoutCartResult> {
+    const punchoutSession = await this.getPunchoutSession(sessionId);
 
-    const { session, punchoutSession } = await this.readPunchoutSession(sessionId);
-    const sentTransfer = readSentTransfer(session);
+    const cart = await this.getCartById(draft.id);
+    this.validateCart(cart, punchoutSession);
 
-    if (sentTransfer?.cartId === request.cartId) {
-      logger.info({ sessionId, cartId: request.cartId }, 'Cart already transferred');
+    const punchoutCart = convertPunchoutCart(cart, draft);
 
-      return { redirectUrl: sentTransfer.redirectUrl };
+    const result = await this.punchoutGatewayService.sendCart(punchoutSession, punchoutCart);
+
+    if (cart.cartState !== 'Frozen') {
+      await this.freezeCart(cart);
     }
 
-    if (sentTransfer) {
-      throw new ErrorInvalidOperation('The punchout session has already transferred another cart');
-    }
+    await this.saveCartInSession(sessionId, draft.id, result.redirectUrl);
 
-    const cart = await this.readBuyerCart(request, punchoutSession.customerId);
-    const transfer = this.buildCartTransfer(cart, request);
+    getLogger().info({ sessionId, cartId: draft.id }, 'Cart transferred to Punchout gateway');
 
-    const answer = await punchoutGatewayService.sendCartTransfer(punchoutSession, transfer);
-
-    await this.recordSentTransfer(sessionId, request.cartId, answer.redirectUrl);
-
-    logger.info({ sessionId, cartId: request.cartId, lines: transfer.lines.length }, 'Cart transferred');
-
-    return answer;
+    return result;
   }
 
   /**
-   * The cart the request names, when it is the buyer's, still active, and has every line the request names.
-   *
-   * @throws ErrorNotFound when the cart does not exist or is not the buyer's, without telling the two apart.
-   * @throws ErrorInvalidOperation when the cart is no longer active.
-   * @throws ErrorInvalidInput when the request names a line the cart does not have.
-   */
-  private async readBuyerCart(request: CartTransferRequest, customerId: string): Promise<Cart> {
-    const cart = await this.dependencies.commercetoolsClient.cart.get(request.cartId);
-
-    if (cart.customerId !== customerId) {
-      throw new ErrorNotFound('cart', request.cartId);
-    }
-
-    if (cart.cartState !== 'Active') {
-      throw new ErrorInvalidOperation(`The cart is ${cart.cartState}, and only an active cart can be transferred`);
-    }
-
-    const unknownLineItems = findUnknownLines(request.lineItems, cart.lineItems);
-    const unknownCustomLineItems = findUnknownLines(request.customLineItems, cart.customLineItems);
-
-    if (unknownLineItems.length > 0 || unknownCustomLineItems.length > 0) {
-      throw new ErrorInvalidInput('The request names lines the cart does not have', {
-        fields: { lineItems: unknownLineItems, customLineItems: unknownCustomLineItems },
-      });
-    }
-
-    return cart;
-  }
-
-  /**
-   * The cart transfer, with each line described by the request, else by what the cart holds in the places
-   * `readCartFields` reads, in the locale its name resolves to.
-   *
-   * @throws ErrorInvalidOperation naming every line that has no classification, which the gateway requires.
-   */
-  private buildCartTransfer(cart: Cart, request: CartTransferRequest): CartTransfer {
-    const fieldValues = readCartFields(cart);
-    const transfer = convertCartTransfer(cart, request, { fieldValues });
-
-    const lineNames = [
-      ...cart.lineItems.map((lineItem) => `line item ${lineItem.id}`),
-      ...cart.customLineItems.map((customLineItem) => `custom line item ${customLineItem.id}`),
-    ];
-    const unclassified = transfer.lines
-      .map((line, index) => ({ line, name: lineNames[index] }))
-      .filter(({ line }) => !line.classification)
-      .map(({ line, name }) => `${line.sku} (${name})`);
-
-    if (unclassified.length > 0) {
-      throw new ErrorInvalidOperation(
-        `Every line needs a classification, and these have none: ${unclassified.join(', ')}`,
-      );
-    }
-
-    return transfer;
-  }
-
-  /**
-   * Keeps the transferred cart as the session's cart and the sent transfer in its metadata, so a repeated request
-   * answers the same redirect URL. A failure is logged and not answered: the cart has already reached the gateway.
-   */
-  private async recordSentTransfer(sessionId: string, cartId: string, redirectUrl: string): Promise<void> {
-    const { commercetoolsClient, logger } = this.dependencies;
-
-    try {
-      const session = await commercetoolsClient.session.get(sessionId);
-      const transfer: SentTransfer = { cartId, status: 'sent', redirectUrl, sentAt: new Date().toISOString() };
-
-      await commercetoolsClient.session.update(sessionId, [
-        { action: 'setCart', cartRef: { id: cartId } },
-        { action: 'setMetadata', metadata: { ...session.metadata, transfer } },
-      ]);
-    } catch (cause: unknown) {
-      logger.warn({ sessionId, cartId, cause }, 'The transferred cart could not be recorded on the session');
-    }
-  }
-
-  /**
-   * Step 3: turns an approved purchase order into an order and answers its order number, or its id when it has none.
+   * Turns an approved purchase order into an order and answers its order number, or its id when it has none.
    * A purchase order delivered again answers the order the first delivery created. The purchase order must come from
-   * a transferred cart, and a cart older than its days passes only if the price of every product is the one it was
-   * transferred with. The purchase order wins over that cart: the connector builds a new cart from its lines, at its
-   * prices, and creates the order from it after the order hook, if any. The new cart is deleted when the order cannot be
-   * created.
+   * a transferred cart, and every line of it from a line of that cart. The purchase order wins over that cart: the
+   * connector builds a new cart from its lines and adjusts its prices to the purchase order's, unless the original cart
+   * is older than its days. The order hook, if any, creates the order from the new cart, else the connector does. The
+   * new cart is deleted when the order cannot be created.
    *
-   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, names a SKU that is
-   * not a published product, or comes from a cart older than its days whose prices have changed.
+   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, has a line that is
+   * not one of that cart, or comes from a cart older than its days whose prices have changed.
    * @throws ErrorInvalidInput with the merchant's message when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
-  async createPurchaseOrder(order: PurchaseOrder): Promise<{ orderId: string }> {
-    const { commercetoolsClient, logger } = this.dependencies;
+  async createPurchaseOrder(order: PurchaseOrder): Promise<PurchaseOrderResult> {
+    const logContext = {
+      poNumber: order.poNumber,
+      externalId: order.externalId,
+    };
 
-    const logContext = { poNumber: order.poNumber, externalId: order.externalId };
-    logger.info({ ...logContext, lines: order.lines.length }, 'Purchase order received');
+    getLogger().info({ ...logContext, lines: order.lineItems.length }, 'Purchase order received');
 
-    const existingOrder = await commercetoolsClient.order.findByPurchaseOrderNumber(order.poNumber);
-
+    const existingOrder = await this.commercetoolsClient.order.findByPurchaseOrderNumber(order.poNumber);
     if (existingOrder) {
-      logger.info({ ...logContext, orderId: existingOrder.id }, 'Purchase order already ordered');
-
+      getLogger().info({ ...logContext, orderId: existingOrder.id }, 'Purchase order already ordered');
       return { orderId: existingOrder.orderNumber ?? existingOrder.id };
     }
 
-    const originalCart = await this.readOriginalCart(order);
-    await this.checkPurchaseOrderSkus(order);
+    const originalCart = await this.getOriginalCart(order);
+    this.assertLinesBelongToOriginalCart(order, originalCart);
 
-    const cart = await commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart));
-    logger.info({ ...logContext, cartId: cart.id, originalCartId: originalCart.id }, 'Purchase order cart created');
+    const cart = await this.commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart));
 
+    getLogger().info(
+      { ...logContext, cartId: cart.id, originalCartId: originalCart.id },
+      'Purchase order cart created',
+    );
     try {
-      this.checkStalePrices(originalCart, cart, order);
-      await this.setPurchaseOrderPrices(cart, order);
+      const adjustedCart = await this.adjustPrices(cart, originalCart, order);
 
-      const orderNumber = await this.callOrderHook(cart.id, order);
-      const cartToOrder = await this.readPurchaseOrderCart(cart.id);
-      const createdOrder = await commercetoolsClient.order.createFromCart(
-        { id: cartToOrder.id, version: cartToOrder.version },
-        orderNumber,
-      );
+      const hookOrder = await this.callOrderHook(originalCart.id, adjustedCart.id, order);
 
-      logger.info({ ...logContext, cartId: cart.id, orderId: createdOrder.id }, 'Purchase order ordered');
+      const createdOrder = hookOrder ?? (await this.createOrderFromCart(adjustedCart));
+
+      getLogger().info({ ...logContext, cartId: cart.id, orderId: createdOrder.id }, 'Purchase order ordered');
 
       return { orderId: createdOrder.orderNumber ?? createdOrder.id };
     } catch (error: unknown) {
@@ -313,142 +189,284 @@ export class PunchoutService {
   }
 
   /**
-   * The cart the purchase order comes from, found by the external line ids its lines carry.
-   *
-   * @throws ErrorInvalidOperation when no line carries the line id of a transferred cart, the lines come from
-   * different carts, or the cart no longer exists.
+   * The merchant's start URL with the id of the session the buyer is signed in with.
    */
-  private async readOriginalCart(order: PurchaseOrder): Promise<Cart> {
-    const { commercetoolsClient } = this.dependencies;
+  private buildStartUrl(sessionId: string): string {
+    const startUrl = new URL(getConfig().merchantStartUrl);
+    startUrl.searchParams.set('session', sessionId);
 
-    const cartIds = findOriginalCartIds(order);
+    return startUrl.toString();
+  }
 
-    if (cartIds.length === 0) {
+  /**
+   * The commercetools customer the buyer is: the one whose id or key is the buyer's id when it has one, else, or when
+   * none has it, the one with the buyer's email.
+   *
+   * @throws ErrorInvalidInput when the buyer has no id and no email.
+   * @throws ErrorNotFound when no customer matches the buyer's id or email.
+   */
+  private async findCustomer(buyer: Buyer): Promise<CustomerSummary> {
+    const { customer: customerApi } = this.commercetoolsClient;
+
+    if (!buyer.id && !buyer.email) {
+      throw new ErrorInvalidInput('The buyer has no id and no email to find its customer with');
+    }
+
+    const customer =
+      (buyer.id ? await customerApi.findByIdOrKey(buyer.id) : undefined) ??
+      (buyer.email ? await customerApi.findByEmail(buyer.email) : undefined);
+
+    if (!customer) {
+      throw new ErrorNotFound('customer', buyer.id ?? buyer.email ?? '');
+    }
+
+    return customer;
+  }
+
+  /**
+   * The commercetools cart with the id.
+   *
+   * @throws ErrorNotFound when the cart does not exist.
+   */
+  private async getCartById(cartId: string): Promise<Cart> {
+    return this.commercetoolsClient.cart.get(cartId);
+  }
+
+  /**
+   * Checks that the cart is the session customer's and can be transferred: the session has not sent a cart yet, and the
+   * cart is active, or already frozen.
+   *
+   * @throws ErrorInvalidOperation when the session already sent this cart or another one, the cart is not the session
+   * customer's, or is neither active nor frozen.
+   */
+  private validateCart(cart: Cart, punchoutSession: PunchoutSession): void {
+    if (punchoutSession.cartId === cart.id) {
+      throw new ErrorInvalidOperation('The cart was already transferred to the punchout gateway');
+    }
+
+    if (punchoutSession.cartId !== undefined) {
+      throw new ErrorInvalidOperation('The punchout session has already transferred another cart');
+    }
+
+    if (cart.customerId === undefined) {
+      throw new ErrorInvalidOperation(`Cart ${cart.id} is not associated to a customer`);
+    }
+
+    if (cart.customerId !== punchoutSession.customerId) {
       throw new ErrorInvalidOperation(
-        'The purchase order does not come from a transferred cart, as none of its lines carries a line id of one',
+        `Cart ${cart.id} belongs to the customer ${cart.customerId} but the session customer is ${punchoutSession.customerId}`,
       );
     }
 
-    if (cartIds.length > 1) {
-      throw new ErrorInvalidOperation('The purchase order lines come from different carts');
+    if (cart.cartState !== 'Active' && cart.cartState !== 'Frozen') {
+      throw new ErrorInvalidOperation(
+        `The cart is ${cart.cartState}, and only an active or frozen cart can be transferred`,
+      );
+    }
+  }
+
+  /**
+   * Freezes the cart once the gateway has it, so nobody changes it. A failure is logged and not thrown: the cart has
+   * already reached the gateway.
+   */
+  private async freezeCart(cart: Cart): Promise<void> {
+    try {
+      await this.commercetoolsClient.cart.update({ id: cart.id, version: cart.version }, [{ action: 'freezeCart' }], {
+        retryOnConflict: true,
+      });
+    } catch (error: unknown) {
+      getLogger().warn({ cartId: cart.id, error }, 'The transferred cart could not be frozen');
+    }
+  }
+
+  /**
+   * Keeps the transferred cart as the session's cart and the sent transfer in its metadata. A failure is logged and
+   * not answered: the cart has already reached the gateway.
+   */
+  private async saveCartInSession(sessionId: string, cartId: string, redirectUrl: string): Promise<void> {
+    try {
+      const session = await this.commercetoolsClient.session.get(sessionId);
+
+      const transfer: SentTransfer = {
+        cartId,
+        status: 'sent',
+        redirectUrl,
+        sentAt: new Date().toISOString(),
+      };
+
+      await this.commercetoolsClient.session.update(sessionId, [
+        { action: 'setCart', cartRef: { id: cartId } },
+        { action: 'setMetadata', metadata: { ...session.metadata, transfer } },
+      ]);
+    } catch (error: unknown) {
+      getLogger().warn({ sessionId, cartId, error }, 'The transferred cart could not be recorded on the session');
+    }
+  }
+
+  /**
+   * The cart the purchase order comes from, the one the gateway kept the lines of.
+   *
+   * @throws ErrorInvalidOperation when the purchase order names no transferred cart, or the cart no longer exists.
+   */
+  private async getOriginalCart(order: PurchaseOrder): Promise<Cart> {
+    const { cartId } = order;
+
+    if (!cartId) {
+      throw new ErrorInvalidOperation(
+        'The purchase order does not come from a transferred cart, as none of its lines carries the id of one',
+      );
     }
 
-    const [cartId = ''] = cartIds;
-    const cart = await commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
-      if (cause instanceof ErrorNotFound) {
+    const cart = await this.commercetoolsClient.cart.get(cartId).catch((error: unknown) => {
+      if (error instanceof ErrorNotFound) {
         throw new ErrorInvalidOperation(`The cart '${cartId}' the purchase order comes from no longer exists`, {
-          cause,
+          cause: error,
         });
       }
 
-      throw cause;
+      throw error;
     });
 
     return cart;
   }
 
   /**
-   * Refuses a purchase order whose original cart is older than its days, when the price of any product has changed
-   * since. The days are the cart's custom field `purchaseOrderMaxAgeDays`, else the configured default. A cart that is
-   * not older, or whose prices are the same, passes.
+   * Checks that every line of the purchase order is a line item or a custom line item of the original cart.
    *
-   * @throws ErrorInvalidOperation naming the SKUs whose price has changed.
+   * @throws ErrorInvalidOperation naming the lines that are not.
    */
-  private checkStalePrices(originalCart: Cart, cart: Cart, order: PurchaseOrder): void {
-    const { config } = this.dependencies;
+  private assertLinesBelongToOriginalCart(order: PurchaseOrder, originalCart: Cart): void {
+    const lineNumbers = findPurchaseOrderLinesOutsideCart(order, originalCart).map((line) => line.externalLineNumber);
 
-    const maxAgeDays = readPurchaseOrderMaxAgeDays(originalCart) ?? config.purchaseOrderMaxCartAgeDays;
-
-    if (Date.now() - Date.parse(originalCart.createdAt) <= maxAgeDays * MS_PER_DAY) {
-      return;
-    }
-
-    const changedSkus = findChangedPriceSkus(originalCart, cart, order);
-
-    if (changedSkus.length > 0) {
+    if (lineNumbers.length > 0) {
       throw new ErrorInvalidOperation(
-        `The cart '${originalCart.id}' the purchase order comes from was created more than ${maxAgeDays} days ago and the price of these SKUs has changed since: ${changedSkus.join(', ')}`,
+        `These purchase order lines are not lines of the cart '${originalCart.id}' the purchase order comes from: ${lineNumbers.join(', ')}`,
       );
     }
   }
 
   /**
-   * Checks that every line of the purchase order names the SKU of a published product.
+   * Makes the prices of the new cart the purchase order's. Every line item and custom line item whose net unit price is
+   * not the one of its purchase order line gets that price, as long as the original cart is not older than its days.
    *
-   * @throws ErrorInvalidOperation naming the lines without a SKU, or the SKUs no published product has.
+   * @returns the cart as it was received when every price matches, else the cart updated with the purchase order's prices.
+   * @throws ErrorInvalidOperation naming the SKUs whose price differs when the original cart is older than its days.
    */
-  private async checkPurchaseOrderSkus(order: PurchaseOrder): Promise<void> {
-    const linesWithoutSku = order.lines.filter((line) => !line.sku).map((line) => line.lineNumber);
+  private async adjustPrices(cart: Cart, originalCart: Cart, order: PurchaseOrder): Promise<Cart> {
+    const mismatchedLineItems = new Map<LineItem, Money>();
+    const mismatchedCustomLineItems = new Map<CustomLineItem, Money>();
 
-    if (linesWithoutSku.length > 0) {
-      throw new ErrorInvalidOperation(`These purchase order lines have no SKU: ${linesWithoutSku.join(', ')}`);
+    for (const lineItem of cart.lineItems) {
+      const orderLine = findOrderLine(order, lineItem.key);
+
+      if (orderLine?.unitPrice && !matchLineItemExpectedPrice(lineItem, orderLine.unitPrice)) {
+        mismatchedLineItems.set(lineItem, orderLine.unitPrice);
+
+        getLogger().info(
+          {
+            poNumber: order.poNumber,
+            cartId: cart.id,
+            lineItemId: lineItem.id,
+            expectedCents: orderLine.unitPrice.centAmount,
+          },
+          'Purchase order line item price differs from the cart',
+        );
+      }
     }
 
-    const skus = [...new Set(order.lines.map((line) => line.sku ?? ''))];
-    const publishedSkus = await this.dependencies.commercetoolsClient.product.findPublishedSkus(skus);
-    const unknownSkus = skus.filter((sku) => !publishedSkus.includes(sku));
+    for (const customLineItem of cart.customLineItems) {
+      const orderLine = findOrderLine(order, customLineItem.key);
 
-    if (unknownSkus.length > 0) {
+      if (orderLine?.unitPrice && !matchLineItemExpectedPrice(customLineItem, orderLine.unitPrice)) {
+        mismatchedCustomLineItems.set(customLineItem, orderLine.unitPrice);
+
+        getLogger().info(
+          {
+            poNumber: order.poNumber,
+            cartId: cart.id,
+            customLineItemId: customLineItem.id,
+            expectedCents: orderLine.unitPrice.centAmount,
+          },
+          'Purchase order custom line item price differs from the cart',
+        );
+      }
+    }
+
+    if (mismatchedLineItems.size === 0 && mismatchedCustomLineItems.size === 0) {
+      return cart;
+    }
+
+    const maxAgeDays = getPurchaseOrderMaxAgeDays(originalCart) ?? getConfig().purchaseOrderMaxCartAgeDays;
+
+    if (isCartOlderThanMaxDate(originalCart, maxAgeDays)) {
+      const skus = [
+        ...[...mismatchedLineItems.keys()].map((lineItem) => lineItem.variant.sku ?? lineItem.productId),
+        ...[...mismatchedCustomLineItems.keys()].map((customLineItem) => customLineItem.slug),
+      ];
+
       throw new ErrorInvalidOperation(
-        `These purchase order SKUs are not published products: ${unknownSkus.join(', ')}`,
+        `The cart '${originalCart.id}' the purchase order comes from was created more than ${maxAgeDays} days ago and the price of these SKUs differs from the purchase order's: ${skus.join(', ')}`,
       );
     }
-  }
 
-  /**
-   * Gives every line item of the new cart the unit price of its purchase order line, as an external price, where
-   * commercetools priced it differently.
-   */
-  private async setPurchaseOrderPrices(cart: Cart, order: PurchaseOrder): Promise<void> {
-    const { commercetoolsClient, logger } = this.dependencies;
+    const actions: CartUpdateAction[] = [];
 
-    const actions = convertExternalPriceActions(cart, order);
-
-    if (actions.length === 0) {
-      return;
+    for (const [lineItem, unitPrice] of mismatchedLineItems) {
+      actions.push(convertExternalPriceAction(lineItem, unitPrice));
     }
 
-    await commercetoolsClient.cart.update({ id: cart.id, version: cart.version }, actions);
+    for (const [customLineItem, unitPrice] of mismatchedCustomLineItems) {
+      actions.push(convertCustomLineItemMoneyAction(customLineItem, unitPrice));
+    }
 
-    logger.info({ poNumber: order.poNumber, cartId: cart.id, lines: actions.length }, 'Purchase order prices set');
+    const adjustedCart = await this.commercetoolsClient.cart.update({ id: cart.id, version: cart.version }, actions);
+
+    getLogger().info({ poNumber: order.poNumber, cartId: cart.id, lines: actions.length }, 'Purchase order prices set');
+
+    return adjustedCart;
   }
 
   /**
-   * Calls the order hook, when it is configured, and answers the order number the merchant gives, if any.
+   * Calls the order hook, when it is configured, with the original cart, the new cart and the purchase order. The hook
+   * creates the order, and answers it.
    *
+   * @returns the commercetools order the merchant created, or undefined when the hook is not configured.
    * @throws ErrorInvalidInput with the merchant's message when the merchant refuses the order.
-   * @throws ErrorBadGateway when the merchant fails, or answers an order number that is not a text.
+   * @throws ErrorBadGateway when the merchant fails, or answers something that is not a commercetools order.
    */
-  private async callOrderHook(cartId: string, order: PurchaseOrder): Promise<string | undefined> {
-    const { config, merchantClient, logger } = this.dependencies;
+  private async callOrderHook(
+    originalCartId: string,
+    cartId: string,
+    order: PurchaseOrder,
+  ): Promise<Order | undefined> {
+    const { merchantOrderHookUrl } = getConfig();
 
-    if (!config.merchantOrderUrl) {
+    if (!merchantOrderHookUrl) {
       return undefined;
     }
 
-    const answer = await merchantClient.post<unknown>(config.merchantOrderUrl, { cartId, purchaseOrder: order });
-    const orderNumber = readOrderNumber(answer);
+    const answer = await this.merchantClient.post<unknown>(merchantOrderHookUrl, {
+      originalCartId,
+      cartId,
+      purchaseOrder: order,
+    });
 
-    logger.info({ poNumber: order.poNumber, cartId, orderNumber }, 'Order hook accepted the purchase order');
+    if (!isOrder(answer)) {
+      throw new ErrorBadGateway('The merchant answered something that is not a commercetools order');
+    }
 
-    return orderNumber;
+    getLogger().info({ poNumber: order.poNumber, cartId, orderId: answer.id }, 'Order hook created the order');
+
+    return answer;
   }
 
   /**
-   * The new cart as it is now, with any change the merchant made in the order hook.
+   * Creates the order from the new cart, at the version it has now.
    *
-   * @throws ErrorInvalidOperation when the cart no longer exists.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
-  private async readPurchaseOrderCart(cartId: string): Promise<Cart> {
-    return this.dependencies.commercetoolsClient.cart.get(cartId).catch((cause: unknown) => {
-      if (cause instanceof ErrorNotFound) {
-        throw new ErrorInvalidOperation(`The cart '${cartId}' built from the purchase order no longer exists`, {
-          cause,
-        });
-      }
-
-      throw cause;
-    });
+  private async createOrderFromCart(cart: Cart): Promise<Order> {
+    return this.commercetoolsClient.order.createFromCart({ id: cart.id, version: cart.version });
   }
 
   /**
@@ -456,20 +474,21 @@ export class PunchoutService {
    * A failure is logged and not thrown, so the caller answers the failure that stopped the order.
    */
   private async deletePurchaseOrderCart(cartId: string): Promise<void> {
-    const { commercetoolsClient, logger } = this.dependencies;
-
     try {
-      const cart = await commercetoolsClient.cart.get(cartId);
+      const cart = await this.commercetoolsClient.cart.get(cartId);
 
       if (cart.cartState === 'Active') {
-        await commercetoolsClient.cart.delete({ id: cart.id, version: cart.version });
+        await this.commercetoolsClient.cart.delete({
+          id: cart.id,
+          version: cart.version,
+        });
       }
-    } catch (cause: unknown) {
-      if (cause instanceof ErrorNotFound) {
+    } catch (error: unknown) {
+      if (error instanceof ErrorNotFound) {
         return;
       }
 
-      logger.warn({ cartId, cause }, 'The cart built from the purchase order could not be deleted');
+      getLogger().warn({ cartId, error }, 'The cart built from the purchase order could not be deleted');
     }
   }
 }
@@ -480,39 +499,35 @@ export class PunchoutService {
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * The ids of the carts the purchase order lines come from, read from their external line ids. Lines without one, or
- * with an id the connector did not build, are left out.
+ * Whether a cart was created more than the given days ago.
  */
-const findOriginalCartIds = (order: PurchaseOrder): string[] => {
-  const cartIds = order.lines.map((line) =>
-    line.lineId ? convertExternalLineIdToCartLine(line.lineId)?.cartId : undefined,
-  );
+const isCartOlderThanMaxDate = (cart: Cart, maxAgeDays: number): boolean =>
+  Date.now() - Date.parse(cart.createdAt) > maxAgeDays * MS_PER_DAY;
 
-  return [...new Set(cartIds.filter((cartId) => cartId !== undefined))];
+/**
+ * The custom field of a transferred cart that sets how many days its purchase order can come after the cart's creation
+ * before a different price refuses it.
+ */
+const MAX_AGE_FIELD = 'purchaseOrderMaxAgeDays';
+
+/**
+ * The number of days the cart's custom field `purchaseOrderMaxAgeDays` gives, so a merchant can set the limit per cart
+ * over the connector's default.
+ *
+ * @param cart the transferred cart, as commercetools returns it.
+ * @returns undefined when the cart has no such field or it is not a whole number of at least 1.
+ */
+const getPurchaseOrderMaxAgeDays = (cart: Cart): number | undefined => {
+  const days = cart.custom?.fields[MAX_AGE_FIELD];
+
+  return typeof days === 'number' && Number.isInteger(days) && days >= 1 ? days : undefined;
 };
 
 /**
- * The order number in the order hook's answer, if it gives one.
- *
- * @throws ErrorBadGateway when the order number is not a text.
+ * Whether the order hook's answer is a commercetools order, which has at least its id.
  */
-const readOrderNumber = (answer: unknown): string | undefined => {
-  if (typeof answer !== 'object' || answer === null || !('orderNumber' in answer)) {
-    return undefined;
-  }
-
-  const orderNumber = answer.orderNumber;
-
-  if (orderNumber === undefined || orderNumber === null || orderNumber === '') {
-    return undefined;
-  }
-
-  if (typeof orderNumber !== 'string') {
-    throw new ErrorBadGateway('The merchant answered an order number that is not a text');
-  }
-
-  return orderNumber;
-};
+const isOrder = (answer: unknown): answer is Order =>
+  typeof answer === 'object' && answer !== null && 'id' in answer && typeof answer.id === 'string';
 
 /**
  * A cart transfer the gateway accepted, as the session's metadata keeps it.
@@ -525,48 +540,14 @@ type SentTransfer = {
 };
 
 /**
- * The transfer the session already sent, if any.
- */
-const readSentTransfer = (session: Session): SentTransfer | undefined => {
-  const transfer = session.metadata.transfer;
-
-  if (typeof transfer !== 'object' || transfer === null) {
-    return undefined;
-  }
-
-  if (!('status' in transfer) || !('cartId' in transfer) || !('redirectUrl' in transfer) || !('sentAt' in transfer)) {
-    return undefined;
-  }
-
-  const { status, cartId, redirectUrl, sentAt } = transfer;
-
-  if (
-    status !== 'sent' ||
-    typeof cartId !== 'string' ||
-    typeof redirectUrl !== 'string' ||
-    typeof sentAt !== 'string'
-  ) {
-    return undefined;
-  }
-
-  return { status, cartId, redirectUrl, sentAt };
-};
-
-/**
- * The ids of the requested lines that are not lines of the cart.
- */
-const findUnknownLines = (requests: CartTransferLineRequest[] = [], lines: { id: string }[]): string[] =>
-  requests.filter((request) => !lines.some((line) => line.id === request.id)).map((request) => request.id);
-
-/**
  * Whether the metadata of a session is the draft `createPunchoutSession` stored.
  */
 const isPunchoutSessionDraft = (value: unknown): value is PunchoutSessionDraft => {
-  if (typeof value !== 'object' || value === null || !('returnUrl' in value) || !('externalSessionId' in value)) {
+  if (typeof value !== 'object' || value === null || !('externalSessionId' in value)) {
     return false;
   }
 
-  return typeof value.returnUrl === 'string' && typeof value.externalSessionId === 'string';
+  return typeof value.externalSessionId === 'string';
 };
 
 /**
@@ -580,9 +561,9 @@ const convertPunchoutSession = (
   id: session.id,
   operation: draft.operation,
   customerId,
+  cartId: session.activeCart?.cartRef?.id,
   buyer: draft.buyer,
-  shipTo: draft.shipTo,
-  returnUrl: draft.returnUrl,
+  shippingAddress: draft.shippingAddress,
   externalSessionId: draft.externalSessionId,
   expiresAt: session.expiryAt,
 });

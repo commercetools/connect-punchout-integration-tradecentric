@@ -7,7 +7,7 @@ describe('loadCoreConfig', () => {
     const config = testConfig();
 
     // Assert
-    expect(config.merchantOrderUrl).toBe('https://shop.test/api/punchout/purchase-orders');
+    expect(config.merchantOrderHookUrl).toBe('https://shop.test/api/punchout/purchase-orders');
   });
 
   test.each([
@@ -18,20 +18,20 @@ describe('loadCoreConfig', () => {
     'https://shop.test/orders with spaces',
   ])('it should refuse %s as a merchant URL', (url) => {
     // Act
-    const act = () => testConfig({ MERCHANT_ORDER_URL: url });
+    const act = () => testConfig({ MERCHANT_ORDER_HOOK_URL: url });
 
     // Assert
-    expect(act).toThrow(/MERCHANT_ORDER_URL/);
+    expect(act).toThrow(/MERCHANT_ORDER_HOOK_URL/);
   });
 
   test.each(['http://localhost:3000/api/punchout/purchase-orders', 'http://127.0.0.1:3000/orders'])(
     'it should accept %s as a merchant URL for local development',
     (url) => {
       // Act
-      const config = testConfig({ MERCHANT_ORDER_URL: url });
+      const config = testConfig({ MERCHANT_ORDER_HOOK_URL: url });
 
       // Assert
-      expect(config.merchantOrderUrl).toBe(url);
+      expect(config.merchantOrderHookUrl).toBe(url);
     },
   );
 
@@ -97,14 +97,14 @@ describe('loadCoreConfig', () => {
 
   test('it should leave the hooks off when their URLs are not set', () => {
     // Arrange
-    const { MERCHANT_ORDER_URL: _orderUrl, ...environment } = testEnvironment();
+    const { MERCHANT_ORDER_HOOK_URL: _orderUrl, ...environment } = testEnvironment();
 
     // Act
     const config = loadCoreConfig(environment);
 
     // Assert
-    expect(config.merchantBuyerUrl).toBeUndefined();
-    expect(config.merchantOrderUrl).toBeUndefined();
+    expect(config.merchantBuyerHookUrl).toBeUndefined();
+    expect(config.merchantOrderHookUrl).toBeUndefined();
   });
 
   test('it should keep the original cart of a purchase order valid for 60 days by default', () => {

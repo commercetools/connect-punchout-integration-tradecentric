@@ -1,4 +1,4 @@
-import type { CartTransfer, PunchoutSession } from '@core/services/types/punchout.type.js';
+import type { PunchoutCart, PunchoutCartResult, PunchoutSession } from '@core/services/types/punchout.type.js';
 
 /**
  * What the connector asks of the PunchOut gateway, the platform between the buyers' e-procurement systems and the
@@ -11,5 +11,5 @@ export interface PunchoutGatewayService {
    *
    * @throws ErrorBadGateway when the gateway refuses or fails.
    */
-  sendCartTransfer(session: PunchoutSession, cart: CartTransfer): Promise<{ redirectUrl: string }>;
+  sendCart(session: PunchoutSession, cart: PunchoutCart): Promise<PunchoutCartResult>;
 }

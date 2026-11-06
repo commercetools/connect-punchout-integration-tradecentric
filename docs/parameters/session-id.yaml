@@ -1,0 +1,7 @@
+name: id
+in: path
+required: true
+description: The punchout session id, from the `session` query parameter of the start URL.
+schema:
+  type: string
+  minLength: 1

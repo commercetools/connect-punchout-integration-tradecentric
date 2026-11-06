@@ -27,7 +27,7 @@ export interface OrderApi {
  */
 export class DefaultOrderApi extends CommercetoolsBaseApi implements OrderApi {
   /**
-   * Queries the orders by `purchaseOrderNumber`, with the number quoted so it cannot change the predicate.
+   * Queries the orders by `purchaseOrderNumber`.
    */
   async findByPurchaseOrderNumber(purchaseOrderNumber: string): Promise<Order | undefined> {
     const page = await this.executeRequest(

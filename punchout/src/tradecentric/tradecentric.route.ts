@@ -1,24 +1,29 @@
-import { type AppError, ErrorPunchoutRefused } from '@core/libs/errors/app.error.js';
+import type { AppError } from '@core/libs/errors/app.error.js';
 import { createErrorHandler } from '@core/libs/fastify/error-handler.js';
-import type { Logger } from '@core/libs/logger/logger.type.js';
 import type { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { PurchaseOrderDto, type PurchaseOrderResponseDto } from '@tradecentric/dtos/purchase-order.dto.js';
-import { SetupRequestDto, type SetupResponseDto } from '@tradecentric/dtos/setup-request.dto.js';
+import {
+  TradeCentricPurchaseOrderDraft,
+  type TradeCentricPurchaseOrderDto,
+} from '@tradecentric/dtos/purchase-order.dto.js';
+import {
+  TradeCentricPunchoutSessionDraft,
+  type TradeCentricPunchoutSessionDto,
+} from '@tradecentric/dtos/setup-request.dto.js';
+import { ErrorCreatePunchoutSession } from '@tradecentric/errors/create-punchout-session.error.js';
 import type { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 
 export type TradeCentricRouteOptions = {
   apiKeyAuthHook: ApiKeyAuthenticationHook;
   tradeCentricService: TradeCentricService;
-  logger: Logger;
 };
 
 /**
- * A session error as TradeCentric expects it: the merchant's error page as `start_url` when the session is refused,
+ * A session error as TradeCentric expects it: the merchant's error page as `start_url` when the session cannot be created,
  * and always a `message` for support.
  */
-const convertSetupError = (error: AppError): SetupResponseDto => {
-  if (error instanceof ErrorPunchoutRefused) {
+const convertSetupError = (error: AppError): TradeCentricPunchoutSessionDto => {
+  if (error instanceof ErrorCreatePunchoutSession) {
     return { start_url: error.errorUrl, message: error.message };
   }
 
@@ -30,32 +35,30 @@ const convertSetupError = (error: AppError): SetupResponseDto => {
  * formats: `{ message }` for a session request and `{ error }` for a purchase order.
  */
 export const tradeCentricRoute: FastifyPluginAsyncTypebox<TradeCentricRouteOptions> = async (fastify, opts) => {
-  fastify.post(
+  fastify.post<{ Body: TradeCentricPunchoutSessionDraft; Reply: TradeCentricPunchoutSessionDto }>(
     '/punchout-sessions',
     {
-      // TODO: restore once TradeCentric sends the x-api-key header.
-      // onRequest: [opts.apiKeyAuthHook.authenticate()],
-      errorHandler: createErrorHandler(opts.logger, convertSetupError),
+      onRequest: [opts.apiKeyAuthHook.authenticate()],
+      errorHandler: createErrorHandler(convertSetupError),
       schema: {
-        body: SetupRequestDto,
+        body: TradeCentricPunchoutSessionDraft,
       },
     },
-    async (request): Promise<SetupResponseDto> => {
+    async (request) => {
       return opts.tradeCentricService.createPunchoutSession(request.body);
     },
   );
 
-  fastify.post(
+  fastify.post<{ Body: TradeCentricPurchaseOrderDraft; Reply: TradeCentricPurchaseOrderDto }>(
     '/purchase-orders',
     {
-      // TODO: restore once TradeCentric sends the x-api-key header.
-      // onRequest: [opts.apiKeyAuthHook.authenticate()],
-      errorHandler: createErrorHandler(opts.logger, (error): PurchaseOrderResponseDto => ({ error: error.message })),
+      onRequest: [opts.apiKeyAuthHook.authenticate()],
+      errorHandler: createErrorHandler((error): TradeCentricPurchaseOrderDto => ({ error: error.message })),
       schema: {
-        body: PurchaseOrderDto,
+        body: TradeCentricPurchaseOrderDraft,
       },
     },
-    async (request): Promise<PurchaseOrderResponseDto> => {
+    async (request) => {
       return opts.tradeCentricService.createPurchaseOrder(request.body);
     },
   );

@@ -1,6 +1,6 @@
 import { aSandboxSetupRequest, aSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
 import { convertPunchoutSessionDraft } from '@tradecentric/converters/punchout-session.converter.js';
-import { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 import { Value } from 'typebox/value';
 
 describe('convertPunchoutSessionDraft', () => {
@@ -17,10 +17,10 @@ describe('convertPunchoutSessionDraft', () => {
       buyer: {
         email: 'contact@buyer.com',
         name: 'Contact Name',
-        uniqueId: 'contact.name',
+        id: 'contact.name',
         organization: { id: '123', name: 'Buyer Corp.' },
       },
-      shipTo: {
+      shippingAddress: {
         id: 'Main',
         name: 'Main Office',
         streets: '3445 Seminole Trail #218',
@@ -30,16 +30,27 @@ describe('convertPunchoutSessionDraft', () => {
         country: 'United States',
         countryCode: 'US',
       },
-      returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/ABCD1234efg567',
       externalSessionId: 'ABCD1234efg567',
-      extras: { mode: 'production', buyerCookie: 'SESSION-123456', items: [] },
+      additionalData: { mode: 'production', buyerCookie: 'SESSION-123456', items: [] },
     });
+  });
+
+  test('it should take the operation from the body of the request', () => {
+    // Arrange
+    const request = aSetupRequest();
+    request.params.body.operation = 'inspect';
+
+    // Act
+    const setup = convertPunchoutSessionDraft(request);
+
+    // Assert
+    expect(setup.operation).toBe('inspect');
   });
 
   test('it should create the session when TradeCentric leaves the operation out', () => {
     // Arrange
     const request = aSetupRequest();
-    delete request.operation;
+    delete request.params.body.operation;
 
     // Act
     const setup = convertPunchoutSessionDraft(request);
@@ -60,14 +71,14 @@ describe('convertPunchoutSessionDraft', () => {
 
     // Assert
     expect(setup.buyer).toEqual({ organization: { name: 'Buyer Corp.' } });
-    expect(setup.shipTo).toBeUndefined();
+    expect(setup.shippingAddress).toBeUndefined();
   });
 });
 
 describe('convertPunchoutSessionDraft, with a sandbox request', () => {
   test('it should take the session key from the return url when pos is null', () => {
     // Arrange
-    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
 
     // Act
     const draft = convertPunchoutSessionDraft(request);
@@ -78,24 +89,24 @@ describe('convertPunchoutSessionDraft, with a sandbox request', () => {
 
   test('it should leave out the organization when TradeCentric sends none', () => {
     // Arrange
-    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
 
     // Act
     const draft = convertPunchoutSessionDraft(request);
 
     // Assert
-    expect(draft.buyer).toEqual({ email: 'contact@buyer.com', name: 'Contact Name', uniqueId: 'contact.name' });
+    expect(draft.buyer).toEqual({ email: 'contact@buyer.com', name: 'Contact Name', id: 'contact.name' });
   });
 
   test('it should keep the redirect url TradeCentric sends', () => {
     // Arrange
-    const request = Value.Parse(SetupRequestDto, aSandboxSetupRequest());
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
 
     // Act
     const draft = convertPunchoutSessionDraft(request);
 
     // Assert
-    expect(draft.extras).toMatchObject({
+    expect(draft.additionalData).toMatchObject({
       redirectUrl: 'https://connect.tradecentric.com/gateway/link/return/id/fV6ae1e2e82fa51/?redirect=1',
     });
   });

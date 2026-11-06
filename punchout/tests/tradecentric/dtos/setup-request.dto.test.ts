@@ -1,16 +1,17 @@
 import { aSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
-import { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 import { Value } from 'typebox/value';
 
-describe('SetupRequestDto', () => {
+describe('TradeCentricPunchoutSessionDraft', () => {
   test('it should parse a missing operation as create', () => {
     // Arrange
-    const { operation, ...request } = aSetupRequest();
+    const request = aSetupRequest();
+    delete request.params.body.operation;
 
     // Act
-    const withDefaults = Value.Default(SetupRequestDto, request);
+    const withDefaults = Value.Default(TradeCentricPunchoutSessionDraft, request);
 
     // Assert
-    expect(withDefaults).toMatchObject({ operation: 'create' });
+    expect(withDefaults).toMatchObject({ params: { body: { operation: 'create' } } });
   });
 });

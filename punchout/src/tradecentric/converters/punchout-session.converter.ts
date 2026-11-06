@@ -1,5 +1,5 @@
 import type { Address, Buyer, PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
-import type { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
+import type { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 
 /**
  * Converts TradeCentric's session request into the punchout session draft core understands. TradeCentric sends `null`
@@ -8,13 +8,12 @@ import type { SetupRequestDto } from '@tradecentric/dtos/setup-request.dto.js';
  *
  * @param request a validated session request.
  */
-export const convertPunchoutSessionDraft = (request: SetupRequestDto): PunchoutSessionDraft => ({
-  operation: request.operation ?? 'create',
+export const convertPunchoutSessionDraft = (request: TradeCentricPunchoutSessionDraft): PunchoutSessionDraft => ({
+  operation: request.params.body.operation ?? 'create',
   buyer: convertBuyer(request),
-  shipTo: convertShipTo(request),
-  returnUrl: request.return_url,
-  externalSessionId: getSessionKey(request),
-  extras: {
+  shippingAddress: convertShippingAddress(request),
+  externalSessionId: getExternalSessionId(request),
+  additionalData: {
     redirectUrl: request.redirect_url ?? undefined,
     mode: request.params.mode ?? undefined,
     buyerCookie: request.params.body.buyercookie ?? undefined,
@@ -25,14 +24,14 @@ export const convertPunchoutSessionDraft = (request: SetupRequestDto): PunchoutS
 /**
  * Converts the contact and the custom organisation fields of a session request into the buyer.
  */
-const convertBuyer = (request: SetupRequestDto): Buyer => {
+const convertBuyer = (request: TradeCentricPunchoutSessionDraft): Buyer => {
   const contact = request.params.body.contact;
   const custom = Array.isArray(request.params.custom) ? undefined : request.params.custom;
 
   return {
     email: contact?.email ?? undefined,
     name: contact?.name ?? undefined,
-    uniqueId: contact?.unique ?? undefined,
+    id: contact?.unique ?? undefined,
     organization: custom?.organisation_name
       ? { id: custom.organisation_id ?? undefined, name: custom.organisation_name }
       : undefined,
@@ -42,7 +41,7 @@ const convertBuyer = (request: SetupRequestDto): Buyer => {
 /**
  * Converts the shipping data of a session request into the buyer's ship-to, when it has every required part.
  */
-const convertShipTo = (request: SetupRequestDto): Address | undefined => {
+const convertShippingAddress = (request: TradeCentricPunchoutSessionDraft): Address | undefined => {
   const shipping = request.params.body.shipping?.data;
 
   if (!shipping?.shipping_street || !shipping.shipping_city || !shipping.shipping_zip || !shipping.country_id) {
@@ -62,10 +61,10 @@ const convertShipTo = (request: SetupRequestDto): Address | undefined => {
 };
 
 /**
- * TradeCentric's key of a session: `pos` when it sends one, otherwise the last segment of the return URL, such as
+ * TradeCentric's external session id: `pos` when it sends one, otherwise the last segment of the return URL, such as
  * `fV6ae1e2e82fa51` in `…/gateway/link/api/id/fV6ae1e2e82fa51`.
  */
-const getSessionKey = (request: SetupRequestDto): string => {
+const getExternalSessionId = (request: TradeCentricPunchoutSessionDraft): string => {
   if (request.pos) {
     return request.pos;
   }

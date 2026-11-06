@@ -1,0 +1,102 @@
+post:
+  tags: [TradeCentric API]
+  operationId: createPurchaseOrder
+  summary: Deliver a purchase order
+  description: |
+    TradeCentric calls it when the buyer's company approves a transferred cart, hours or days after the
+    transfer and with nobody on the site. The connector creates the order and answers its number.
+
+    TradeCentric can deliver the same purchase order again when it retries, so the connector first looks for an
+    order whose `purchaseOrderNumber` is `header.po_order_id`. If it finds one, it answers that order and does
+    nothing else.
+
+    Otherwise the connector:
+
+    1. **Finds the original cart.** Every line of a transferred cart carried a supplier auxiliary id, the cart id and
+       the id of the cart line, which comes back as `items[].supplier_aux_id`. The connector reads the cart id from any line that carries one. It refuses the
+       purchase order when no line carries one, when the cart no longer exists, or when any line carries none or one
+       the cart does not have.
+    2. **Builds a new cart from the purchase order**, because what the buyer's company approved wins over the
+       original cart. Every line must carry the supplier auxiliary id of a line of the original cart.
+    3. **Compares the prices.** The net price of every line of the new cart must be the line's
+       `items[].unitprice`. If every line matches, the cart passes.
+    4. **Adjusts the prices when they differ**, as long as the original cart is not old. A cart is old when it was
+       created more than `PURCHASE_ORDER_MAX_CART_AGE_DAYS` ago (60 by default), or more than the days of its
+       custom field `purchaseOrderMaxAgeDays`, a whole number of at least 1. The connector sets the unit price of
+       each line priced differently as an external price. An old cart's purchase order is refused, naming the SKUs
+       whose price differs.
+    5. **Calls the [order hook](#tag/Hooks/operation/orderHook)**, if configured. The hook creates the order and
+       answers it.
+    6. **Creates the order** from the new cart, when there is no hook.
+
+    If anything fails after the new cart exists and before the order does, the connector deletes the new cart, so a
+    retry starts clean.
+  security:
+    - tradeCentricKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../schemas/tradecentric/purchase-order.yaml'
+        example:
+          header:
+            po_order_id: PO-123
+            po_order_type: new
+            order_request_id: 12345678
+          details:
+            total: 142.09
+            currency: USD
+            ship_to:
+              address_name: Main Office
+              streets: 1 Main St
+              city: New York
+              state: NY
+              postalcode: '10001'
+              country: United States
+              country_code: US
+          items:
+            - line_number: '1'
+              quantity: 3
+              supplier_id: 45L017
+              supplier_aux_id: a1b2c3d4-e5f6-4711-8899-aabbccddeeff.1
+              unitprice: 41.15
+              uom: EA
+  responses:
+    '200':
+      description: The order exists, created now or by an earlier delivery of the same purchase order.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/purchase-order-response.yaml'
+          example:
+            order_id: SO-2026-004512
+    '400':
+      description: |
+        The purchase order is refused: no line carries the supplier auxiliary id of a transferred cart, the lines point to
+        different carts, a line is not a line of that cart, the prices differ and the original cart is old, the body is not valid, or
+        the order hook refused it. The `error` gives the reason.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/purchase-order-error.yaml'
+    '502':
+      description: The order hook failed or timed out.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/purchase-order-error.yaml'
+    default:
+      description: commercetools answered an error. The status and the `error` are commercetools' own.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/purchase-order-error.yaml'
+  x-codeSamples:
+    - lang: curl
+      label: curl
+      source: |
+        curl -X POST "$CONNECTOR_URL/tradecentric/purchase-orders" \
+          -H "x-api-key: $TRADECENTRIC_INBOUND_API_KEY" \
+          -H "content-type: application/json" \
+          -d @purchase-order.json

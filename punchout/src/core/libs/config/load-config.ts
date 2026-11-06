@@ -13,7 +13,7 @@ export type Environment = Record<string, string | undefined>;
  * @throws ErrorConfiguration naming every missing or invalid variable, never their values.
  */
 export const loadConfig = <TSchema extends TObject>(schema: TSchema, env: Environment): Static<TSchema> => {
-  const variables = readDeclaredVariables(schema, env);
+  const variables = getDeclaredVariables(schema, env);
   const config = Value.Default(schema, Value.Convert(schema, variables));
 
   const invalid = Object.keys(schema.properties).filter((name) => !isValid(schema, name, config));
@@ -28,7 +28,7 @@ export const loadConfig = <TSchema extends TObject>(schema: TSchema, env: Enviro
 /**
  * The variables of the schema that are set and not empty. The rest are left out, so their defaults apply.
  */
-const readDeclaredVariables = (schema: TObject, env: Environment): Record<string, string> => {
+const getDeclaredVariables = (schema: TObject, env: Environment): Record<string, string> => {
   const variables: Record<string, string> = {};
 
   for (const name of Object.keys(schema.properties)) {

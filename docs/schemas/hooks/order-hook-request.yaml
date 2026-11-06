@@ -1,0 +1,83 @@
+type: object
+required: [originalCartId, cartId, purchaseOrder]
+properties:
+  originalCartId:
+    type: string
+    description: The transferred cart the purchase order comes from.
+  cartId:
+    type: string
+    description: |
+      The new cart built from the purchase order, with `purchaseOrderNumber` set and the prices of the purchase
+      order.
+  purchaseOrder:
+    type: object
+    required: [externalId, poNumber, type, amount, lineItems]
+    description: The purchase order in the connector's own vocabulary. Amounts are commercetools money, in cents.
+    properties:
+      externalId:
+        type: string
+        description: TradeCentric's `order_request_id`.
+      poNumber:
+        type: string
+        description: TradeCentric's `po_order_id`.
+      type:
+        type: string
+        enum: [new, update, delete]
+      cartId:
+        type: string
+        description: The transferred cart the lines come from. Missing when no line kept the id of a cart line.
+      amount:
+        description: What the purchase order totals.
+        $ref: '../merchant/money.yaml'
+      shipping:
+        type: object
+        required: [price]
+        description: The net shipping the buyer's system charges. Missing when TradeCentric sends none.
+        properties:
+          price:
+            $ref: '../merchant/money.yaml'
+      tax:
+        type: object
+        required: [price]
+        description: The tax the buyer's system charges. Missing when TradeCentric sends none.
+        properties:
+          price:
+            $ref: '../merchant/money.yaml'
+      shippingAddress:
+        $ref: '../merchant/address.yaml'
+      billingAddress:
+        $ref: '../merchant/address.yaml'
+      lineItems:
+        type: array
+        items:
+          type: object
+          required: [externalLineNumber, quantity, product]
+          properties:
+            externalLineNumber:
+              type: string
+            quantity:
+              type: number
+            lineItemId:
+              type: string
+              description: |
+                The id of the transferred cart line this line comes from, a line item or a custom line item. Missing
+                on lines the buyer's company added.
+            unitPrice:
+              description: The net price of one unit.
+              $ref: '../merchant/money.yaml'
+            externalSessionId:
+              type: string
+            requestedDeliveryDate:
+              type: string
+            comments:
+              type: string
+            product:
+              type: object
+              required: [sku]
+              properties:
+                sku:
+                  type: string
+                description:
+                  type: string
+                unitOfMeasure:
+                  type: string

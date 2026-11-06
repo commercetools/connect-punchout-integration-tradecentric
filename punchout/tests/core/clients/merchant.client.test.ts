@@ -15,6 +15,29 @@ const client = () =>
   new MerchantClient({ hmacKey: 'hmac-key', timeoutMs: 1_000, correlationId: () => 'corr-1', now: () => 1_700_000 });
 
 describe('MerchantClient.post', () => {
+  test('it should generate a correlation id when there is none to carry', async () => {
+    // Arrange
+    const requests: Request[] = [];
+    server.use(
+      http.post(HOOK_URL, async ({ request }) => {
+        requests.push(request.clone());
+
+        return HttpResponse.json({});
+      }),
+    );
+    const merchantClient = new MerchantClient({
+      hmacKey: 'hmac-key',
+      timeoutMs: 1_000,
+      correlationId: () => undefined,
+    });
+
+    // Act
+    await merchantClient.post(HOOK_URL, { poNumber: 'PO-1' });
+
+    // Assert
+    expect((requests[0] as Request).headers.get('x-correlation-id')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   test('it should post the payload signed with the HMAC key and carrying the correlation id', async () => {
     // Arrange
     const requests: Request[] = [];

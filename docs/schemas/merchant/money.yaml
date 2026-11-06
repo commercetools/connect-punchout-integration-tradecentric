@@ -1,0 +1,8 @@
+type: object
+required: [centAmount, currencyCode]
+description: An amount in cents, in the fraction digits of its currency, as commercetools has it.
+properties:
+  centAmount:
+    type: integer
+  currencyCode:
+    type: string

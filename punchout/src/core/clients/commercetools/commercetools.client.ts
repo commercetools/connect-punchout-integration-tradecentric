@@ -29,7 +29,7 @@ export type ApiFactories = {
   product?: (dependencies: ApiDependencies) => ProductApi;
 };
 
-export type CommercetoolsClientOptions = {
+export type CommercetoolsClientOpts = {
   projectKey: string;
   clientId: string;
   clientSecret: string;
@@ -60,7 +60,7 @@ export type CommercetoolsClientOptions = {
 
 /**
  * Every commercetools API the connector calls, configured from outside. Resource APIs are built on first use, from the
- * factory in `options.apis` or the default; `root` is the platform SDK itself, for anything no resource API covers.
+ * factory in `apis` or the default; `root` is the platform SDK itself, for anything no resource API covers.
  * The project API and the Session API share one access token.
  */
 export class CommercetoolsClient {
@@ -71,28 +71,28 @@ export class CommercetoolsClient {
   private cartApi: CartApi | undefined;
   private orderApi: OrderApi | undefined;
   private productApi: ProductApi | undefined;
-  private readonly options: CommercetoolsClientOptions;
+  private readonly apis: ApiFactories | undefined;
 
   /**
-   * @param options credentials, hosts and the extension points of the client.
+   * @param opts credentials, hosts and the extension points of the client.
    */
-  constructor(options: CommercetoolsClientOptions) {
-    this.options = options;
+  constructor(opts: CommercetoolsClientOpts) {
+    this.apis = opts.apis;
     const tokens = new AccessTokenProvider({
-      authUrl: options.authUrl,
-      clientId: options.clientId,
-      clientSecret: options.clientSecret,
-      scope: options.scope,
+      authUrl: opts.authUrl,
+      clientId: opts.clientId,
+      clientSecret: opts.clientSecret,
+      scope: opts.scope,
     });
-    this.root = createRoot(options, tokens);
-    this.dependencies = { root: this.root, tokens, projectKey: options.projectKey, sessionUrl: options.sessionUrl };
+    this.root = createRoot(opts, tokens);
+    this.dependencies = { root: this.root, tokens, projectKey: opts.projectKey, sessionUrl: opts.sessionUrl };
   }
 
   /**
    * The Session API.
    */
   get session(): SessionApi {
-    this.sessionApi ??= this.options.apis?.session?.(this.dependencies) ?? new DefaultSessionApi(this.dependencies);
+    this.sessionApi ??= this.apis?.session?.(this.dependencies) ?? new DefaultSessionApi(this.dependencies);
 
     return this.sessionApi;
   }
@@ -101,7 +101,7 @@ export class CommercetoolsClient {
    * The Customer API.
    */
   get customer(): CustomerApi {
-    this.customerApi ??= this.options.apis?.customer?.(this.dependencies) ?? new DefaultCustomerApi(this.dependencies);
+    this.customerApi ??= this.apis?.customer?.(this.dependencies) ?? new DefaultCustomerApi(this.dependencies);
 
     return this.customerApi;
   }
@@ -110,7 +110,7 @@ export class CommercetoolsClient {
    * The Cart API.
    */
   get cart(): CartApi {
-    this.cartApi ??= this.options.apis?.cart?.(this.dependencies) ?? new DefaultCartApi(this.dependencies);
+    this.cartApi ??= this.apis?.cart?.(this.dependencies) ?? new DefaultCartApi(this.dependencies);
 
     return this.cartApi;
   }
@@ -119,7 +119,7 @@ export class CommercetoolsClient {
    * The Order API.
    */
   get order(): OrderApi {
-    this.orderApi ??= this.options.apis?.order?.(this.dependencies) ?? new DefaultOrderApi(this.dependencies);
+    this.orderApi ??= this.apis?.order?.(this.dependencies) ?? new DefaultOrderApi(this.dependencies);
 
     return this.orderApi;
   }
@@ -128,7 +128,7 @@ export class CommercetoolsClient {
    * The Product Projections API.
    */
   get product(): ProductApi {
-    this.productApi ??= this.options.apis?.product?.(this.dependencies) ?? new DefaultProductApi(this.dependencies);
+    this.productApi ??= this.apis?.product?.(this.dependencies) ?? new DefaultProductApi(this.dependencies);
 
     return this.productApi;
   }
@@ -157,22 +157,22 @@ const authMiddleware =
 /**
  * Builds the platform SDK root on the shared token, the correlation id and the caller's middlewares.
  */
-const createRoot = (options: CommercetoolsClientOptions, tokens: AccessTokenProvider): ByProjectKeyRequestBuilder => {
+const createRoot = (opts: CommercetoolsClientOpts, tokens: AccessTokenProvider): ByProjectKeyRequestBuilder => {
   const builder = new ClientBuilder()
     .withMiddleware(authMiddleware(tokens))
-    .withCorrelationIdMiddleware({ generate: () => options.correlationId() ?? randomUUID() });
-  for (const middleware of options.middlewares ?? []) {
+    .withCorrelationIdMiddleware({ generate: () => opts.correlationId() ?? randomUUID() });
+  for (const middleware of opts.middlewares ?? []) {
     builder.withMiddleware(middleware);
   }
 
   const client = builder
     .withHttpMiddleware({
-      host: options.apiUrl,
+      host: opts.apiUrl,
       httpClient: fetch,
       enableRetry: true,
       maskSensitiveHeaderData: true,
-      ...(options.retry ? { retryConfig: options.retry } : {}),
+      ...(opts.retry ? { retryConfig: opts.retry } : {}),
     })
     .build();
-  return createApiBuilderFromCtpClient(client).withProjectKey({ projectKey: options.projectKey });
+  return createApiBuilderFromCtpClient(client).withProjectKey({ projectKey: opts.projectKey });
 };

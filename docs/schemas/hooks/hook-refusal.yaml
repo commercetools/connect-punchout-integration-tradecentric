@@ -1,0 +1,6 @@
+type: object
+required: [message]
+properties:
+  message:
+    type: string
+    description: The reason. The connector passes it on to its caller.

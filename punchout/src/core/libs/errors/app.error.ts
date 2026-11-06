@@ -75,23 +75,6 @@ export class ErrorUnauthorized extends AppError {
 }
 
 /**
- * A punchout session the merchant does not open, such as one for a buyer it does not know. The gateway sends the
- * buyer to `errorUrl`, the merchant's error page, instead of the store.
- */
-export class ErrorPunchoutRefused extends AppError {
-  readonly errorUrl: string;
-
-  /**
-   * @param message why the session is refused, for the gateway's and the merchant's support teams.
-   * @param errorUrl the merchant's error page for this refusal.
-   */
-  constructor(message: string, errorUrl: string, options: AppErrorOptions = {}) {
-    super('PunchoutRefused', 400, message, options);
-    this.errorUrl = errorUrl;
-  }
-}
-
-/**
  * A resource the request names does not exist, or is not visible to the caller.
  */
 export class ErrorNotFound extends AppError {
@@ -125,6 +108,18 @@ export class ErrorBadGateway extends AppError {
    */
   constructor(message: string, options: AppErrorOptions = {}) {
     super('BadGateway', 502, message, options);
+  }
+}
+
+/**
+ * A system the service depends on did not answer in time.
+ */
+export class ErrorGatewayTimeout extends AppError {
+  /**
+   * @param message which dependency timed out.
+   */
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super('GatewayTimeout', 504, message, options);
   }
 }
 

@@ -1,0 +1,37 @@
+post:
+  tags: [Hooks]
+  operationId: orderHook
+  security:
+    - hookSignature: []
+  summary: Order hook
+  description: |
+    Configured with `MERCHANT_ORDER_HOOK_URL`. Called after the connector has found the transferred cart, built the new
+    cart from the purchase order and adjusted its prices to the purchase order's.
+
+    The connector cannot know the merchant's own rules, such as stock, credit limits or contract prices. The hook
+    is where they apply: validate the purchase order, adjust the cart, refuse it, and create the order with its own
+    number. The hook receives the original cart id, the new cart id and the purchase order. To change the cart or
+    create the order, use your own commercetools API client, and answer the commercetools order you created. If the
+    hook does not accept, the connector deletes the new cart, so a retry starts clean.
+
+    **Default** when not configured: the connector creates the order from the new cart with no changes, numbered by
+    commercetools.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../schemas/hooks/order-hook-request.yaml'
+  responses:
+    '200':
+      description: The purchase order is accepted and the order is created.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/hooks/order-hook-answer.yaml'
+    '4XX':
+      description: 'The purchase order is refused. TradeCentric is answered `400 { "error": "<message>" }`.'
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/hooks/hook-refusal.yaml'

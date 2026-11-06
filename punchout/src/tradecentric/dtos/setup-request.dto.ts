@@ -6,18 +6,18 @@ import Type, { type Static } from 'typebox';
  * reads are declared; anything else is accepted and kept. TradeCentric sends `null` for fields it leaves empty, `pos`
  * included, so every optional field accepts it.
  */
-export const SetupRequestDto = Type.Object({
+export const TradeCentricPunchoutSessionDraft = Type.Object({
   pos: Type.Optional(Nullable(Text())),
-  operation: Type.Optional(
-    Type.Union([Type.Literal('create'), Type.Literal('edit'), Type.Literal('inspect'), Type.Null()], {
-      default: 'create',
-    }),
-  ),
   return_url: Url(),
   redirect_url: Type.Optional(Nullable(Url())),
   params: Type.Object({
     mode: Type.Optional(Nullable(Text())),
     body: Type.Object({
+      operation: Type.Optional(
+        Type.Union([Type.Literal('create'), Type.Literal('edit'), Type.Literal('inspect'), Type.Null()], {
+          default: 'create',
+        }),
+      ),
       contact: Type.Optional(
         Nullable(
           Type.Object({
@@ -58,9 +58,24 @@ export const SetupRequestDto = Type.Object({
     ),
   }),
 });
-export type SetupRequestDto = Static<typeof SetupRequestDto>;
+export type TradeCentricPunchoutSessionDraft = Static<typeof TradeCentricPunchoutSessionDraft>;
+
+/**
+ * What TradeCentric expects back when the session was created: the start URL.
+ */
+export type TradeCentricPunchoutSessionStartDto = {
+  start_url: string;
+};
+
+/**
+ * What TradeCentric expects back when the session could not be created: the error page URL and a message.
+ */
+export type TradeCentricPunchoutSessionErrorDto = {
+  start_url?: string;
+  message: string;
+};
 
 /**
  * What TradeCentric expects back: the start URL, or an error page URL and a message.
  */
-export type SetupResponseDto = { start_url: string } | { start_url?: string; message: string };
+export type TradeCentricPunchoutSessionDto = TradeCentricPunchoutSessionStartDto | TradeCentricPunchoutSessionErrorDto;

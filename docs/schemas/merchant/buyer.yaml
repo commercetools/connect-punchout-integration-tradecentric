@@ -1,0 +1,20 @@
+type: object
+description: Only what the buyer's e-procurement system chose to send. Every part can be missing.
+properties:
+  email:
+    type: string
+  name:
+    type: string
+  id:
+    type: string
+    description: >-
+      The buyer's id in the e-procurement system, stable across sessions. The connector looks the commercetools
+      customer up by it, as the customer's id or key, before it tries the email.
+  organization:
+    type: object
+    required: [name]
+    properties:
+      id:
+        type: string
+      name:
+        type: string

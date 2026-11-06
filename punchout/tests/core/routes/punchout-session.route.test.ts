@@ -1,25 +1,24 @@
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
-import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
-import { punchoutSessionRoute } from '@core/routes/punchout-session.route.js';
 import { aCart } from '@tests/helpers/cart.fixtures.js';
 import { aSession } from '@tests/helpers/commercetools.mock.js';
 import { MERCHANT_INBOUND_API_KEY } from '@tests/helpers/config.helper.js';
 import {
+  aConnector,
   aPunchoutService,
   createTestServer,
   fakeCartApi,
   fakeLogger,
   fakePunchoutGatewayService,
   fakeSessionApi,
+  freezeCartsOnUpdate,
 } from '@tests/helpers/server.helper.js';
 
 const auth = { 'x-api-key': MERCHANT_INBOUND_API_KEY };
 
 const validCart = {
-  cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
-  shippingDescription: 'Ground',
-  lineItems: [{ id: 'li-1', classification: '24101600', leadTimeDays: 3 }],
+  id: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
+  lineItems: [{ id: 'li-1', leadTimeDays: 3, product: { classification: '24101600' } }],
 };
 
 const app = async (logger: Logger = fakeLogger(), cartFailure?: Error) => {
@@ -33,31 +32,24 @@ const app = async (logger: Logger = fakeLogger(), cartFailure?: Error) => {
         punchout: {
           operation: 'create',
           buyer: { email: 'contact@buyer.com' },
-          returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/pos-1',
           externalSessionId: 'pos-1',
-          extras: {},
+          additionalData: {},
         },
       },
     }),
   );
   const punchoutGatewayService = fakePunchoutGatewayService();
-  vi.mocked(punchoutGatewayService.sendCartTransfer).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
+  vi.mocked(punchoutGatewayService.sendCart).mockResolvedValue({ redirectUrl: 'https://tc.test/return' });
   vi.mocked(sessionApi.update).mockResolvedValue(aSession());
   const cartApi = fakeCartApi();
   if (cartFailure) {
     vi.mocked(cartApi.get).mockRejectedValue(cartFailure);
   } else {
     vi.mocked(cartApi.get).mockResolvedValue(aCart());
+    freezeCartsOnUpdate(cartApi);
   }
   const punchoutService = aPunchoutService({ logger, sessionApi, cartApi, punchoutGatewayService });
-  const server = await createTestServer(logger);
-
-  await server.register(punchoutSessionRoute, {
-    apiKeyAuthHook: new ApiKeyAuthenticationHook(MERCHANT_INBOUND_API_KEY),
-    punchoutService,
-  });
-
-  return server;
+  return createTestServer(logger, aConnector({ punchoutService }));
 };
 
 describe('punchout session routes', () => {
@@ -68,7 +60,7 @@ describe('punchout session routes', () => {
     // Act
     const response = await server.inject({
       method: 'POST',
-      url: '/punchout-sessions/ses-1/cart-transfers',
+      url: '/punchout-sessions/ses-1/carts',
       headers: { ...auth, 'content-type': 'application/xml' },
       payload: '<cart />',
     });
@@ -84,7 +76,7 @@ describe('punchout session routes', () => {
 
   test.each([
     ['GET', '/punchout-sessions/ses-1', undefined],
-    ['POST', '/punchout-sessions/ses-1/cart-transfers', validCart],
+    ['POST', '/punchout-sessions/ses-1/carts', validCart],
   ] as const)('it should refuse %s %s without the merchant API key', async (method, url, payload) => {
     // Arrange
     const server = await app();
@@ -110,7 +102,6 @@ describe('punchout session routes', () => {
       operation: 'create',
       customerId: 'cus-1',
       buyer: { email: 'contact@buyer.com' },
-      returnUrl: 'https://connect.tradecentric.com/gateway/link/api/id/pos-1',
       externalSessionId: 'pos-1',
       expiresAt: '2026-10-29T11:00:00.000Z',
     });
@@ -123,7 +114,7 @@ describe('punchout session routes', () => {
     // Act
     const response = await server.inject({
       method: 'POST',
-      url: '/punchout-sessions/ses-1/cart-transfers',
+      url: '/punchout-sessions/ses-1/carts',
       headers: auth,
       payload: validCart,
     });
@@ -147,7 +138,7 @@ describe('punchout session routes', () => {
     // Act
     const response = await server.inject({
       method: 'POST',
-      url: '/punchout-sessions/ses-1/cart-transfers',
+      url: '/punchout-sessions/ses-1/carts',
       headers: auth,
       payload: validCart,
     });
@@ -164,12 +155,14 @@ describe('punchout session routes', () => {
   test.each([
     ['no cart id', { lineItems: validCart.lineItems }],
     ['the lines of the former body', { currency: 'USD', lines: [{ lineId: 'li-1', sku: 'SKU-1' }] }],
-    ['a line without its id', { ...validCart, lineItems: [{ classification: '24101600' }] }],
+    ['the cart id under its former name', { cartId: validCart.id, lineItems: validCart.lineItems }],
+    ['a line without its id', { ...validCart, lineItems: [{ product: { classification: '24101600' } }] }],
     ['a lead time that is not a whole number', { ...validCart, lineItems: [{ id: 'li-1', leadTimeDays: 1.5 }] }],
-    ['an amount for a line', { ...validCart, lineItems: [{ id: 'li-1', unitPrice: 1 }] }],
-    ['a field under its former name', { ...validCart, lineItems: [{ id: 'li-1', classificationDomain: 'UNSPSC' }] }],
     ['more lines than the limit', { ...validCart, lineItems: Array(1001).fill({ id: 'li-1' }) }],
-    ['a field longer than its limit', { ...validCart, lineItems: [{ id: 'li-1', classification: 'x'.repeat(256) }] }],
+    [
+      'a field longer than its limit',
+      { ...validCart, lineItems: [{ id: 'li-1', product: { classification: 'x'.repeat(256) } }] },
+    ],
   ])('it should refuse a cart transfer with %s', async (_case, payload) => {
     // Arrange
     const server = await app();
@@ -177,7 +170,7 @@ describe('punchout session routes', () => {
     // Act
     const response = await server.inject({
       method: 'POST',
-      url: '/punchout-sessions/ses-1/cart-transfers',
+      url: '/punchout-sessions/ses-1/carts',
       headers: auth,
       payload,
     });

@@ -1,0 +1,25 @@
+type: object
+required: [streets, city, postalcode, country, country_code]
+properties:
+  address_id:
+    type: string
+  address_name:
+    type: string
+  deliver_to:
+    type: string
+  streets:
+    type: string
+  city:
+    type: string
+  state:
+    type: string
+  postalcode:
+    type: string
+  country:
+    type: string
+  country_code:
+    type: string
+  email:
+    type: string
+  phone:
+    type: string

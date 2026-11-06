@@ -4,8 +4,8 @@ import type { ReturnCartRequest } from '@tradecentric/clients/types/return-cart.
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 
-const RETURN_PATH = '/gateway/link/api/id/ABCD1234efg567';
-const RETURN_URL = `https://connect.tradecentric.com${RETURN_PATH}`;
+const EXTERNAL_SESSION_ID = 'ABCD1234efg567';
+const RETURN_URL = `https://connect.tradecentric.com/gateway/link/api/id/${EXTERNAL_SESSION_ID}`;
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -35,7 +35,7 @@ const returnCart: ReturnCartRequest = {
 };
 
 describe('TradeCentricClient.sendReturnCart', () => {
-  test('it should post the cart as JSON to the return path on the API URL and answer what TradeCentric replies', async () => {
+  test('it should post the cart as JSON to the return path of the external session id on the API URL and answer what TradeCentric replies', async () => {
     // Arrange
     const requests: Request[] = [];
     server.use(
@@ -47,7 +47,7 @@ describe('TradeCentricClient.sendReturnCart', () => {
     );
 
     // Act
-    const answer = await client().sendReturnCart(RETURN_PATH, returnCart);
+    const answer = await client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
 
     // Assert
     expect(answer).toEqual({ redirect_url: `${RETURN_URL}?redirect=1` });
@@ -60,7 +60,7 @@ describe('TradeCentricClient.sendReturnCart', () => {
     server.use(http.post(RETURN_URL, () => HttpResponse.json({ message: 'boom' }, { status: 500 })));
 
     // Act
-    const act = client().sendReturnCart(RETURN_PATH, returnCart);
+    const act = client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
@@ -71,7 +71,7 @@ describe('TradeCentricClient.sendReturnCart', () => {
     server.use(http.post(RETURN_URL, () => HttpResponse.error()));
 
     // Act
-    const act = client().sendReturnCart(RETURN_PATH, returnCart);
+    const act = client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);

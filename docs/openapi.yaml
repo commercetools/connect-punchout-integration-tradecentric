@@ -1,0 +1,95 @@
+openapi: 3.1.0
+
+info:
+  title: PunchOut connector
+  version: 0.1.0
+  description: |
+    A commercetools Connect connector that lets a merchant's B2B site sell through PunchOut, with TradeCentric as the
+    gateway between the merchant and its buyers' e-procurement systems.
+
+    The connector exposes three groups of operations:
+
+    - **TradeCentric API** operations, called by TradeCentric with its own payloads.
+    - **Merchant API** operations, called by the merchant system.
+    - **Hooks**, called by the connector on endpoints the merchant implements, to let the merchant take over a decision.
+
+    Every call to the connector can carry an `x-correlation-id` header. The connector uses it in its logs and in its own
+    calls to commercetools and the merchant, creates a new one when the call has none, and answers it in the
+    `x-correlation-id` header of the response.
+
+servers:
+  - url: https://{connector}
+    description: The deployed connector's URL, from `connector-status`.
+    variables:
+      connector:
+        default: connector.example.com
+
+tags:
+  - name: TradeCentric API
+    description: "Called by TradeCentric with `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`."
+  - name: Merchant API
+    description: "Called by the merchant system with `x-api-key: <MERCHANT_INBOUND_API_KEY>`."
+  - name: Hooks
+    description: |
+      Implemented by the merchant. Called by the connector, signed with `x-punchout-signature`.
+
+      A hook is an endpoint the merchant implements and enables by setting its URL. Without it, the connector decides
+      with its own rules. Every hook call is a `POST` with a JSON body and these headers:
+
+      | Header | Value |
+      |---|---|
+      | `x-punchout-signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`, signed with `MERCHANT_OUTBOUND_HMAC_KEY` over the exact bytes of the body |
+      | `x-correlation-id` | Ties the call to the connector's logs. It is the id of the request the connector is serving, or a new one |
+
+      The merchant must verify the signature, refuse a timestamp older than a few minutes, and be idempotent, because
+      the same hook can be called again for the same purchase order or session. `verifySignature` in
+      `punchout/src/core/libs/security/authentication/hmac.ts` is the reference implementation.
+
+      A hook answers with a decision, never with whole objects. When it needs to change something in commercetools, such
+      as the cart, it does so with its own API client before answering.
+
+      | Answer | Meaning |
+      |---|---|
+      | `200` with a JSON body | The merchant decided. The body carries the value to use |
+      | `4xx` with `{ "message": "…" }` | The merchant refuses. The connector stops and answers its caller with that message |
+      | `5xx`, a timeout or no connection | The merchant failed. The connector stops and answers its caller `502`. It waits 30 seconds by default (`MERCHANT_TIMEOUT_MS`) |
+
+
+paths:
+  /tradecentric/punchout-sessions:
+    $ref: './paths/tradecentric-punchout-sessions.yaml'
+  /tradecentric/purchase-orders:
+    $ref: './paths/tradecentric-purchase-orders.yaml'
+  /punchout-sessions/{id}:
+    $ref: './paths/punchout-session.yaml'
+  /punchout-sessions/{id}/carts:
+    $ref: './paths/carts.yaml'
+
+webhooks:
+  buyerHook:
+    $ref: './webhooks/buyer-hook.yaml'
+  orderHook:
+    $ref: './webhooks/order-hook.yaml'
+
+components:
+  securitySchemes:
+    tradeCentricKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: The value of `TRADECENTRIC_INBOUND_API_KEY`.
+    merchantKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: The value of `MERCHANT_INBOUND_API_KEY`.
+
+    hookSignature:
+      type: apiKey
+      in: header
+      name: x-punchout-signature
+      description: '`t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`, signed with `MERCHANT_OUTBOUND_HMAC_KEY`. The merchant verifies it.'
+
+  parameters:
+    SessionId:
+      $ref: './parameters/session-id.yaml'

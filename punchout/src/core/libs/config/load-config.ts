@@ -12,7 +12,7 @@ export type Environment = Record<string, string | undefined>;
  * @param env the environment to read, usually `process.env`.
  * @throws ErrorConfiguration naming every missing or invalid variable, never their values.
  */
-export const loadConfig = <TSchema extends TObject>(schema: TSchema, env: Environment): Static<TSchema> => {
+export const loadConfig = <T extends TObject>(schema: T, env: Environment): Static<T> => {
   const variables = getDeclaredVariables(schema, env);
   const config = Value.Default(schema, Value.Convert(schema, variables));
 
@@ -22,7 +22,7 @@ export const loadConfig = <TSchema extends TObject>(schema: TSchema, env: Enviro
     throw new ErrorConfiguration(invalid.sort());
   }
 
-  return config as Static<TSchema>;
+  return config as Static<T>;
 };
 
 /**

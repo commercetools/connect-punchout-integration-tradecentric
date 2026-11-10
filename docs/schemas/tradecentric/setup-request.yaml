@@ -55,7 +55,7 @@ properties:
                   Identifies the commercetools customer when the buyer has no `unique` id, or no customer has it.
 
                   **Default:** none. Without an email and a `unique` id the session is refused with
-                  `missing_buyer_identity`, unless the buyer hook decides.
+                  `missing_buyer_identity`, and the customer hook is not called.
               name:
                 type:
                   - string

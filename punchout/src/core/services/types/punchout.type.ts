@@ -6,17 +6,27 @@ import type { Money } from '@commercetools/platform-sdk';
  */
 
 /**
- * Who is punching out, with only what the buyer's e-procurement system chose to send.
+ * The customer who is punching out, with only what the buyer's e-procurement system chose to send.
  */
-export type Buyer = {
+export type PunchoutCustomerDraft = {
+  /**
+   * The customer's id in the e-procurement system, stable across sessions. The merchant maps it to the id or the key
+   * of the commercetools customer.
+   */
+  externalId?: string;
   email?: string;
   name?: string;
-  /**
-   * The buyer's id in the e-procurement system, stable across sessions. The merchant maps it to the id or the key of
-   * the buyer's commercetools customer.
-   */
-  id?: string;
   organization?: { id?: string; name: string };
+};
+
+/**
+ * The commercetools customer of a PunchOut session, with what the buyer's e-procurement system sent about it.
+ */
+export type PunchoutCustomer = PunchoutCustomerDraft & {
+  /**
+   * The id of the commercetools customer.
+   */
+  id: string;
 };
 
 export type Address = {
@@ -35,7 +45,7 @@ export type Address = {
  */
 export type PunchoutSessionDraft = {
   operation: 'create' | 'edit' | 'inspect';
-  buyer: Buyer;
+  customer: PunchoutCustomerDraft;
   shippingAddress?: Address;
   /**
    * The gateway's own reference for the session, echoed in every later message.
@@ -54,10 +64,10 @@ export type PunchoutSession = {
   id: string;
   operation: 'create' | 'edit' | 'inspect';
   /**
-   * The commercetools customer the buyer is, found by the buyer's id or email when the session opened.
+   * The commercetools customer, found by its external id or email when the session opened, or picked by the customer
+   * hook.
    */
-  customerId: string;
-  buyer: Buyer;
+  customer: PunchoutCustomer;
   cartId?: string;
   shippingAddress?: Address;
   externalSessionId: string;

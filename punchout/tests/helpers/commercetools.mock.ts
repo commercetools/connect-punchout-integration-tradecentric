@@ -1,3 +1,4 @@
+import type { Customer } from '@commercetools/platform-sdk';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import { HttpResponse, http } from 'msw';
 
@@ -22,6 +23,25 @@ export const tokenEndpoint = (expiresIn = 3600) => {
 
   return { handler, requests };
 };
+
+/**
+ * A customer as the Customer API returns it, with the email and the id the test gives it.
+ */
+export const aCustomer = (overrides: Partial<Customer> = {}): Customer => ({
+  id: 'cus-1',
+  version: 1,
+  createdAt: '2026-10-28T10:00:00.000Z',
+  lastModifiedAt: '2026-10-28T10:00:00.000Z',
+  email: 'contact@buyer.com',
+  isEmailVerified: false,
+  addresses: [],
+  shippingAddressIds: [],
+  billingAddressIds: [],
+  stores: [],
+  customerGroupAssignments: [],
+  authenticationMode: 'Password',
+  ...overrides,
+});
 
 /**
  * A session as the Session API returns it.

@@ -51,8 +51,8 @@ tags:
       | Answer | Meaning |
       |---|---|
       | `200` with a JSON body | The merchant decided. The body carries the value to use |
-      | `4xx` with `{ "message": "…" }` | The merchant refuses. The connector stops and answers its caller with that message |
-      | `5xx`, a timeout or no connection | The merchant failed. The connector stops and answers its caller `502`. It waits 30 seconds by default (`MERCHANT_TIMEOUT_MS`) |
+      | `4xx` with `{ "message": "…" }`, except `401`, `403`, `404` and `405` | The merchant refuses. The connector stops and answers its caller with that message. The session endpoint sends the buyer to the merchant error page with `?error=buyer_refused` |
+      | `5xx`, `401`, `403`, `404`, `405`, a timeout, no connection or a body that is not JSON | The merchant failed, or did not accept the call, which points at its signature check or its URL. The connector stops. The purchase order endpoint answers `502`, and the session endpoint answers its `400` with the merchant error page (`?error=unknown_error`). It waits 30 seconds by default (`MERCHANT_TIMEOUT_MS`) |
 
 
 paths:
@@ -66,8 +66,8 @@ paths:
     $ref: './paths/carts.yaml'
 
 webhooks:
-  buyerHook:
-    $ref: './webhooks/buyer-hook.yaml'
+  customerHook:
+    $ref: './webhooks/customer-hook.yaml'
   orderHook:
     $ref: './webhooks/order-hook.yaml'
 

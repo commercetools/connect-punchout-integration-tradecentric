@@ -1,0 +1,6 @@
+type: object
+required: [id]
+description: The commercetools customer the session signs in. It must exist.
+properties:
+  id:
+    type: string

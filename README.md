@@ -49,11 +49,10 @@ sequenceDiagram
     R->>EP: Open the supplier's catalog
     EP->>TC: Setup request
     TC->>C: POST /tradecentric/punchout-sessions
-    alt MERCHANT_BUYER_HOOK_URL is set
-        C->>M: Buyer hook
+    C->>CT: Find the customer by its external id or email
+    opt No customer matches and MERCHANT_CUSTOMER_HOOK_URL is set
+        C->>M: Customer hook
         M-->>C: Customer to sign in, or a refusal
-    else
-        C->>CT: Find the customer by the buyer's email
     end
     C->>CT: Create the session
     C-->>TC: start_url on the merchant site
@@ -87,7 +86,7 @@ sequenceDiagram
 
 The goal is to sign the requisitioner into the merchant site in punchout mode, as a known buyer of their company. TradeCentric sends only what the buyer's e-procurement system chose to send, which is sometimes not even an email.
 
-The connector looks for the commercetools customer with the buyer's email, or lets the [buyer hook](docs/openapi.yaml) decide which customer the buyer is. A buyer that no customer matches is refused the way TradeCentric expects, with the merchant's error page as `start_url`. Otherwise the connector keeps the session in the commercetools Session API for one hour and answers the start URL with the session id as `?session=<id>`. The merchant site reads the session from it to sign the customer in.
+The connector looks for the commercetools customer whose id or key is the buyer's id, else the one with the buyer's email. When none matches, it asks the [customer hook](docs/openapi.yaml), if there is one, which picks or creates the customer or refuses the buyer. A buyer that cannot be signed in is refused the way TradeCentric expects, with the merchant's error page as `start_url`. Otherwise the connector keeps the session in the commercetools Session API for six hours and answers the start URL with the session id as `?session=<id>`. The merchant site reads the session from it to sign the customer in.
 
 ### 2. Transfer the cart
 
@@ -113,7 +112,7 @@ To read it as a page, run `npx @redocly/cli preview-docs docs/openapi.yaml`, or 
 | TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }`, or `{ error }` with a `400` or `502` |
 | Merchant system | `GET /punchout-sessions/{id}` | Reads the session at the start URL |
 | Merchant system | `POST /punchout-sessions/{id}/carts` | Sends the buyer's cart back by its id and answers `{ redirectUrl }` |
-| Connector, to the merchant | Buyer hook (`MERCHANT_BUYER_HOOK_URL`) | Resolves or refuses the buyer |
+| Connector, to the merchant | Customer hook (`MERCHANT_CUSTOMER_HOOK_URL`) | Picks or refuses the customer when the connector finds none |
 | Connector, to the merchant | Order hook (`MERCHANT_ORDER_HOOK_URL`) | Validates, adjusts and creates the order |
 
 TradeCentric's routes answer in TradeCentric's own formats. The merchant API answers errors in the commercetools error format.
@@ -136,8 +135,8 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 |---|---|---|
 | `CTP_SESSION_URL` | | Session API URL of the project's region |
 | `MERCHANT_START_URL` | | Merchant page that signs the buyer in. The connector appends `?session=<id>` |
-| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`) |
-| `MERCHANT_BUYER_HOOK_URL` | | Optional. The [buyer hook](docs/openapi.yaml) |
+| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
+| `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
 | `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation the prices of a transferred cart can still be adjusted to those of its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. A purchase order whose prices differ from the cart's is refused once the cart is older |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |

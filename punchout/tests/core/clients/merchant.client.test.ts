@@ -1,7 +1,8 @@
+import { MerchantRefusalError } from '@core/clients/errors/merchant-refusal.error.js';
 import { MerchantClient } from '@core/clients/merchant.client.js';
-import { ErrorBadGateway, ErrorInvalidInput } from '@core/libs/errors/app.error.js';
+import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 import { SIGNATURE_HEADER, verifySignature } from '@core/libs/security/authentication/hmac.js';
-import { HttpResponse, http } from 'msw';
+import { delay, HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 
 const HOOK_URL = 'https://shop.test/api/punchout/purchase-orders';
@@ -66,17 +67,48 @@ describe('MerchantClient.post', () => {
     ).toBe(true);
   });
 
-  test("it should fail as invalid input with the merchant's message when it refuses", async () => {
+  test('it should fail as a refusal carrying the status and the JSON body, whatever its format, when the merchant refuses', async () => {
     // Arrange
-    server.use(http.post(HOOK_URL, () => HttpResponse.json({ message: 'SKU-9 is discontinued' }, { status: 422 })));
+    server.use(http.post(HOOK_URL, () => HttpResponse.json({ reason: 'SKU-9 is discontinued' }, { status: 422 })));
 
     // Act
     const act = client().post(HOOK_URL, {});
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorInvalidInput);
-    await expect(client().post(HOOK_URL, {})).rejects.toThrow('SKU-9 is discontinued');
+    await expect(act).rejects.toMatchObject({
+      constructor: MerchantRefusalError,
+      status: 422,
+      body: { reason: 'SKU-9 is discontinued' },
+    });
   });
+
+  test('it should fail as a refusal carrying the body as text when the merchant refuses with something that is not JSON', async () => {
+    // Arrange
+    server.use(http.post(HOOK_URL, () => HttpResponse.text('Bad request', { status: 400 })));
+
+    // Act
+    const act = client().post(HOOK_URL, {});
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ constructor: MerchantRefusalError, status: 400, body: 'Bad request' });
+  });
+
+  test.each([401, 403, 404, 405])(
+    'it should fail as a bad gateway, not as a refusal, when the merchant answers %i',
+    async (status) => {
+      // Arrange
+      server.use(http.post(HOOK_URL, () => HttpResponse.json({ message: 'Not for you' }, { status })));
+
+      // Act
+      const act = client().post(HOOK_URL, {});
+
+      // Assert
+      await expect(act).rejects.toMatchObject({
+        constructor: ErrorBadGateway,
+        message: `The merchant answered ${status}, so it did not accept the call`,
+      });
+    },
+  );
 
   test('it should fail as a bad gateway when the merchant fails', async () => {
     // Arrange
@@ -98,5 +130,45 @@ describe('MerchantClient.post', () => {
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+  });
+
+  test('it should fail as a bad gateway saying how long it waited when the merchant does not answer in time', async () => {
+    // Arrange
+    server.use(
+      http.post(HOOK_URL, async () => {
+        await delay(500);
+
+        return HttpResponse.json({});
+      }),
+    );
+    const slowClient = new MerchantClient({
+      hmacKey: 'hmac-key',
+      timeoutMs: 50,
+      correlationId: () => 'corr-1',
+      now: () => 1_700_000,
+    });
+
+    // Act
+    const act = slowClient.post(HOOK_URL, {});
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorBadGateway,
+      message: 'The merchant did not answer within 50 ms',
+    });
+  });
+
+  test('it should fail as a bad gateway when the merchant answers something that is not JSON', async () => {
+    // Arrange
+    server.use(http.post(HOOK_URL, () => new HttpResponse('<html>ok</html>', { status: 200 })));
+
+    // Act
+    const act = client().post(HOOK_URL, {});
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorBadGateway,
+      message: 'The merchant answered something that is not JSON',
+    });
   });
 });

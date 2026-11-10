@@ -1,16 +1,13 @@
 type: object
-required: [id, operation, customerId, buyer, externalSessionId, expiresAt]
+required: [id, operation, customer, externalSessionId, expiresAt]
 properties:
   id:
     type: string
   operation:
     type: string
     enum: [create, edit, inspect]
-  customerId:
-    type: string
-    description: The commercetools customer the buyer is. Use it to get the customer and sign them in.
-  buyer:
-    $ref: './buyer.yaml'
+  customer:
+    $ref: './customer.yaml'
   shippingAddress:
     $ref: './address.yaml'
   externalSessionId:

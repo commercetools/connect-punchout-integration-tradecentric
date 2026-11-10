@@ -1,4 +1,4 @@
-import type { Address, Buyer, PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
+import type { Address, PunchoutCustomerDraft, PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
 import type { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 
 /**
@@ -10,7 +10,7 @@ import type { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-
  */
 export const convertPunchoutSessionDraft = (request: TradeCentricPunchoutSessionDraft): PunchoutSessionDraft => ({
   operation: request.params.body.operation ?? 'create',
-  buyer: convertBuyer(request),
+  customer: convertCustomer(request),
   shippingAddress: convertShippingAddress(request),
   externalSessionId: getExternalSessionId(request),
   additionalData: {
@@ -22,16 +22,16 @@ export const convertPunchoutSessionDraft = (request: TradeCentricPunchoutSession
 });
 
 /**
- * Converts the contact and the custom organisation fields of a session request into the buyer.
+ * Converts the contact and the custom organisation fields of a session request into the customer.
  */
-const convertBuyer = (request: TradeCentricPunchoutSessionDraft): Buyer => {
+const convertCustomer = (request: TradeCentricPunchoutSessionDraft): PunchoutCustomerDraft => {
   const contact = request.params.body.contact;
   const custom = Array.isArray(request.params.custom) ? undefined : request.params.custom;
 
   return {
+    externalId: contact?.unique ?? undefined,
     email: contact?.email ?? undefined,
     name: contact?.name ?? undefined,
-    id: contact?.unique ?? undefined,
     organization: custom?.organisation_name
       ? { id: custom.organisation_id ?? undefined, name: custom.organisation_name }
       : undefined,

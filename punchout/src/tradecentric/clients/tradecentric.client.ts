@@ -45,7 +45,7 @@ export class TradeCentricClient {
   /**
    * Posts a JSON body and answers the JSON TradeCentric replies with.
    */
-  private async post<TResponse>(url: string, body: unknown): Promise<TResponse> {
+  private async post<T>(url: string, body: unknown): Promise<T> {
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -64,7 +64,7 @@ export class TradeCentricClient {
       });
     }
 
-    return (await response.json()) as TResponse;
+    return (await response.json()) as T;
   }
 
   /**

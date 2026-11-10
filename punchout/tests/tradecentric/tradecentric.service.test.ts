@@ -1,4 +1,4 @@
-import { ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorInvalidInput, ErrorInvalidOperation, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import type { PunchoutCart } from '@core/services/types/punchout.type.js';
 import { aPunchoutService } from '@tests/helpers/server.helper.js';
 import { aPurchaseOrder, aSandboxSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
@@ -11,8 +11,7 @@ import { Value } from 'typebox/value';
 const session = {
   id: 'ses-1',
   operation: 'create' as const,
-  customerId: 'cus-1',
-  buyer: { organization: { name: 'Acme' } },
+  customer: { id: 'cus-1', organization: { name: 'Acme' } },
   externalSessionId: 'ABCD1234efg567',
   expiresAt: '2026-10-28T11:00:00.000Z',
 };
@@ -85,6 +84,25 @@ describe('TradeCentricService.createPunchoutSession', () => {
     await expect(act).rejects.toMatchObject({
       constructor: ErrorCreatePunchoutSession,
       errorUrl: 'https://shop.test/punchout/error?error=unknown_buyer',
+    });
+  });
+
+  test('it should refuse a buyer the merchant refuses, with its message and the merchant error page', async () => {
+    // Arrange
+    const { punchoutService, service: tradeCentric } = service();
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(
+      new ErrorInvalidOperation('The customer has no email'),
+    );
+    const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
+
+    // Act
+    const act = tradeCentric.createPunchoutSession(request);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorCreatePunchoutSession,
+      message: 'The customer has no email',
+      errorUrl: 'https://shop.test/punchout/error?error=buyer_refused',
     });
   });
 

@@ -28,9 +28,12 @@ post:
       content:
         application/json:
           schema:
-            $ref: '../schemas/hooks/order-hook-answer.yaml'
+            $ref: '../schemas/hooks/order-hook-response.yaml'
     '4XX':
-      description: 'The purchase order is refused. TradeCentric is answered `400 { "error": "<message>" }`.'
+      description: |
+        The purchase order is refused. TradeCentric is answered
+        `400 { "error": "The merchant refused the purchase order" }`, and the body is logged, never passed on. `401`, `403`, `404` and
+        `405` are not refusals: they mean the merchant did not accept the call, and TradeCentric is answered `502`.
       content:
         application/json:
           schema:

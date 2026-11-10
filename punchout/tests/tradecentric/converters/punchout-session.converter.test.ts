@@ -14,10 +14,10 @@ describe('convertPunchoutSessionDraft', () => {
     // Assert
     expect(setup).toEqual({
       operation: 'create',
-      buyer: {
+      customer: {
         email: 'contact@buyer.com',
         name: 'Contact Name',
-        id: 'contact.name',
+        externalId: 'contact.name',
         organization: { id: '123', name: 'Buyer Corp.' },
       },
       shippingAddress: {
@@ -70,7 +70,7 @@ describe('convertPunchoutSessionDraft', () => {
     const setup = convertPunchoutSessionDraft(request);
 
     // Assert
-    expect(setup.buyer).toEqual({ organization: { name: 'Buyer Corp.' } });
+    expect(setup.customer).toEqual({ organization: { name: 'Buyer Corp.' } });
     expect(setup.shippingAddress).toBeUndefined();
   });
 });
@@ -95,7 +95,7 @@ describe('convertPunchoutSessionDraft, with a sandbox request', () => {
     const draft = convertPunchoutSessionDraft(request);
 
     // Assert
-    expect(draft.buyer).toEqual({ email: 'contact@buyer.com', name: 'Contact Name', id: 'contact.name' });
+    expect(draft.customer).toEqual({ externalId: 'contact.name', email: 'contact@buyer.com', name: 'Contact Name' });
   });
 
   test('it should keep the redirect url TradeCentric sends', () => {

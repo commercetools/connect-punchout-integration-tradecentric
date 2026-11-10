@@ -56,4 +56,22 @@ describe('logContextFormat', () => {
     // Assert
     expect(result[LEVEL]).toBe('info');
   });
+
+  test('it should mask the email addresses in the message and the fields', () => {
+    // Arrange
+    const info = {
+      level: 'warn',
+      message: "The customer 'jane@buyer.example' was refused",
+      reason: 'jane@buyer.example has no account',
+    };
+
+    // Act
+    const result = transform(info);
+
+    // Assert
+    expect(result).toMatchObject({
+      message: `The customer '${REDACTED}' was refused`,
+      reason: `${REDACTED} has no account`,
+    });
+  });
 });

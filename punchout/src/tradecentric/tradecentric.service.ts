@@ -1,5 +1,5 @@
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
-import { ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorInvalidInput, ErrorInvalidOperation, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import type { PunchoutService } from '@core/services/punchout.service.js';
 import type { PunchoutCart, PunchoutCartResult, PunchoutSession } from '@core/services/types/punchout.type.js';
 import type { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
@@ -46,7 +46,8 @@ export class TradeCentricService implements PunchoutGatewayService {
    * Opens a punchout session from TradeCentric's session request and answers the start URL.
    *
    * @throws ErrorInvalidInput when the return URL is not a URL.
-   * @throws ErrorCreatePunchoutSession when the session cannot be created, such as when no customer matches the buyer.
+   * @throws ErrorCreatePunchoutSession when the session cannot be created, such as when no customer matches the buyer
+   * or the merchant refuses it.
    */
   async createPunchoutSession(request: TradeCentricPunchoutSessionDraft): Promise<TradeCentricPunchoutSessionDto> {
     if (!URL.canParse(request.return_url)) {
@@ -109,6 +110,13 @@ export class TradeCentricService implements PunchoutGatewayService {
         this.buildErrorUrl('unknown_buyer'),
         { privateFields: { tradecentricSessionId }, cause: error },
       );
+    }
+
+    if (error instanceof ErrorInvalidOperation) {
+      return new ErrorCreatePunchoutSession(error.message, this.buildErrorUrl('buyer_refused'), {
+        privateFields: { tradecentricSessionId },
+        cause: error,
+      });
     }
 
     const message = error instanceof Error ? error.message : 'Unknown error creating the punchout session';

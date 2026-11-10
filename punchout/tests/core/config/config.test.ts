@@ -97,13 +97,17 @@ describe('loadCoreConfig', () => {
 
   test('it should leave the hooks off when their URLs are not set', () => {
     // Arrange
-    const { MERCHANT_ORDER_HOOK_URL: _orderUrl, ...environment } = testEnvironment();
+    const {
+      MERCHANT_CUSTOMER_HOOK_URL: _customerUrl,
+      MERCHANT_ORDER_HOOK_URL: _orderUrl,
+      ...environment
+    } = testEnvironment();
 
     // Act
     const config = loadCoreConfig(environment);
 
     // Assert
-    expect(config.merchantBuyerHookUrl).toBeUndefined();
+    expect(config.merchantCustomerHookUrl).toBeUndefined();
     expect(config.merchantOrderHookUrl).toBeUndefined();
   });
 

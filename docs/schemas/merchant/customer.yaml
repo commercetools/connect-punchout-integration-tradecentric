@@ -1,0 +1,9 @@
+description: The commercetools customer of the session, with what the buyer's e-procurement system sent about it.
+allOf:
+  - $ref: './customer-draft.yaml'
+  - type: object
+    required: [id]
+    properties:
+      id:
+        type: string
+        description: The commercetools customer. Use it to get the customer and sign them in.

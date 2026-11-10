@@ -31,7 +31,7 @@ const app = async (logger: Logger = fakeLogger(), cartFailure?: Error) => {
       metadata: {
         punchout: {
           operation: 'create',
-          buyer: { email: 'contact@buyer.com' },
+          customer: { email: 'contact@buyer.com' },
           externalSessionId: 'pos-1',
           additionalData: {},
         },
@@ -100,8 +100,7 @@ describe('punchout session routes', () => {
     expect(response.json()).toEqual({
       id: 'ses-1',
       operation: 'create',
-      customerId: 'cus-1',
-      buyer: { email: 'contact@buyer.com' },
+      customer: { id: 'cus-1', email: 'contact@buyer.com' },
       externalSessionId: 'pos-1',
       expiresAt: '2026-10-29T11:00:00.000Z',
     });

@@ -1,7 +1,15 @@
-import type { Cart, CartUpdateAction, CustomLineItem, LineItem, Money, Order } from '@commercetools/platform-sdk';
-import type { CustomerSummary } from '@core/clients/commercetools/apis/customer.api.js';
+import type {
+  Cart,
+  CartUpdateAction,
+  Customer,
+  CustomLineItem,
+  LineItem,
+  Money,
+  Order,
+} from '@commercetools/platform-sdk';
 import type { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
+import { MerchantRefusalError } from '@core/clients/errors/merchant-refusal.error.js';
 import type { MerchantClient } from '@core/clients/merchant.client.js';
 import { getConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
@@ -12,6 +20,7 @@ import {
   ErrorNotFound,
 } from '@core/libs/errors/app.error.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
+import { maskEmail } from '@core/libs/logger/redact.js';
 import { convertPunchoutCart } from '@core/services/converters/punchout-cart.converter.js';
 import {
   convertCustomLineItemMoneyAction,
@@ -24,9 +33,9 @@ import {
   matchLineItemExpectedPrice,
 } from '@core/services/helpers/purchase-order.helper.js';
 import type {
-  Buyer,
   PunchoutCartDraft,
   PunchoutCartResult,
+  PunchoutCustomerDraft,
   PunchoutSession,
   PunchoutSessionDraft,
   PunchoutSessionResult,
@@ -55,18 +64,22 @@ export class PunchoutService {
   }
 
   /**
-   * Finds the buyer's commercetools customer by id or email, keeps the session in the commercetools Session API,
-   * where it expires within the hour, and answers the merchant's start URL with the session id.
+   * Finds the commercetools customer by external id or email, or asks the customer hook for it when none matches,
+   * keeps the session in the commercetools Session API, where it expires within the hour, and answers the merchant's
+   * start URL with the session id.
    *
-   * @throws ErrorInvalidInput when the buyer has no id and no email.
-   * @throws ErrorNotFound when no customer matches the buyer's id or email.
+   * @throws ErrorInvalidInput when the customer has no external id and no email.
+   * @throws ErrorNotFound when no commercetools customer matches and the customer hook is not configured or responds
+   * without a customer id.
+   * @throws ErrorInvalidOperation when the customer hook refuses the customer.
+   * @throws ErrorBadGateway when the customer hook fails.
    */
   async createPunchoutSession(draft: PunchoutSessionDraft): Promise<PunchoutSessionResult> {
-    const customer = await this.findCustomer(draft.buyer);
+    const customerId = await this.resolveCustomerId(draft.customer);
 
     const session = await this.commercetoolsClient.session.create({
       metadata: { punchout: draft },
-      customer: { customerRef: { id: customer.id } },
+      customer: { customerRef: { id: customerId } },
     });
 
     getLogger().info({ sessionId: session.id, externalSessionId: draft.externalSessionId }, 'Punchout session created');
@@ -144,7 +157,7 @@ export class PunchoutService {
    *
    * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, has a line that is
    * not one of that cart, or comes from a cart older than its days whose prices have changed.
-   * @throws ErrorInvalidInput with the merchant's message when the order hook refuses the order.
+   * @throws ErrorInvalidInput when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
@@ -199,28 +212,111 @@ export class PunchoutService {
   }
 
   /**
-   * The commercetools customer the buyer is: the one whose id or key is the buyer's id when it has one, else, or when
-   * none has it, the one with the buyer's email.
+   * The commercetools customer of the session: the one the connector finds, else the one the customer hook picks.
    *
-   * @throws ErrorInvalidInput when the buyer has no id and no email.
-   * @throws ErrorNotFound when no customer matches the buyer's id or email.
+   * @throws ErrorInvalidInput when the customer has no external id and no email.
+   * @throws ErrorNotFound when no commercetools customer matches and the customer hook is not configured or responds
+   * without a customer id.
+   * @throws ErrorInvalidOperation when the customer hook refuses the customer.
+   * @throws ErrorBadGateway when the customer hook fails.
    */
-  private async findCustomer(buyer: Buyer): Promise<CustomerSummary> {
+  private async resolveCustomerId(customer: PunchoutCustomerDraft): Promise<string> {
+    const foundCustomer = await this.findCustomer(customer);
+    if (foundCustomer) {
+      return foundCustomer.id;
+    }
+
+    const pickedCustomerId = await this.callCustomerHook(customer);
+    if (!pickedCustomerId) {
+      throw new ErrorNotFound('customer', customer.externalId ?? 'unknown');
+    }
+
+    return pickedCustomerId;
+  }
+
+  /**
+   * The commercetools customer whose id or key is the customer's external id when it has one, else, or when none has
+   * it, the one with the customer's email.
+   *
+   * @returns undefined when no commercetools customer matches.
+   * @throws ErrorInvalidInput when the customer has no external id and no email.
+   */
+  private async findCustomer(customer: PunchoutCustomerDraft): Promise<Customer | undefined> {
     const { customer: customerApi } = this.commercetoolsClient;
+    const { externalId, email } = customer;
 
-    if (!buyer.id && !buyer.email) {
-      throw new ErrorInvalidInput('The buyer has no id and no email to find its customer with');
+    if (!externalId && !email) {
+      throw new ErrorInvalidInput('The customer has no external id and no email to find it with');
     }
 
-    const customer =
-      (buyer.id ? await customerApi.findByIdOrKey(buyer.id) : undefined) ??
-      (buyer.email ? await customerApi.findByEmail(buyer.email) : undefined);
-
-    if (!customer) {
-      throw new ErrorNotFound('customer', buyer.id ?? buyer.email ?? '');
+    if (externalId) {
+      const customerByIdOrKey = await customerApi.findByIdOrKey(externalId);
+      if (customerByIdOrKey) {
+        return customerByIdOrKey;
+      }
     }
 
-    return customer;
+    if (email) {
+      return customerApi.findByEmail(email);
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Calls the customer hook, when it is configured, with the customer the connector could not find. The hook picks or
+   * creates the commercetools customer, and responds with it, or at least its id. A refusal or a response without a
+   * customer id is logged as the merchant sent it, and never answered to the caller.
+   *
+   * @returns the id of the commercetools customer the merchant picked, or undefined when the hook is not configured or
+   * responds without a customer id.
+   * @throws ErrorInvalidOperation when the merchant refuses the customer with a 4xx.
+   * @throws ErrorBadGateway when the merchant fails.
+   */
+  private async callCustomerHook(customer: PunchoutCustomerDraft): Promise<string | undefined> {
+    const { merchantCustomerHookUrl } = getConfig();
+
+    if (!merchantCustomerHookUrl) {
+      return undefined;
+    }
+
+    const startedAt = Date.now();
+
+    getLogger().info(
+      { externalId: customer.externalId, email: customer.email ? maskEmail(customer.email) : undefined },
+      'Calling the customer hook',
+    );
+
+    const merchantCustomer = await this.merchantClient
+      .post<Customer>(merchantCustomerHookUrl, { customer })
+      .catch((error: unknown) => {
+        const durationMs = Date.now() - startedAt;
+
+        if (error instanceof MerchantRefusalError) {
+          getLogger().warn(
+            { durationMs, status: error.status, response: error.body },
+            'The customer hook refused the customer',
+          );
+
+          throw new ErrorInvalidOperation('The merchant refused the customer', { cause: error });
+        }
+
+        getLogger().warn({ durationMs, error }, 'The customer hook failed');
+
+        throw error;
+      });
+
+    const durationMs = Date.now() - startedAt;
+
+    if (typeof merchantCustomer?.id !== 'string') {
+      getLogger().warn({ durationMs, response: merchantCustomer }, 'The customer hook responded without a customer id');
+
+      return undefined;
+    }
+
+    getLogger().info({ customerId: merchantCustomer.id, durationMs }, 'Customer hook picked the customer');
+
+    return merchantCustomer.id;
   }
 
   /**
@@ -252,9 +348,9 @@ export class PunchoutService {
       throw new ErrorInvalidOperation(`Cart ${cart.id} is not associated to a customer`);
     }
 
-    if (cart.customerId !== punchoutSession.customerId) {
+    if (cart.customerId !== punchoutSession.customer.id) {
       throw new ErrorInvalidOperation(
-        `Cart ${cart.id} belongs to the customer ${cart.customerId} but the session customer is ${punchoutSession.customerId}`,
+        `Cart ${cart.id} belongs to the customer ${cart.customerId} but the session customer is ${punchoutSession.customer.id}`,
       );
     }
 
@@ -431,7 +527,8 @@ export class PunchoutService {
    * creates the order, and answers it.
    *
    * @returns the commercetools order the merchant created, or undefined when the hook is not configured.
-   * @throws ErrorInvalidInput with the merchant's message when the merchant refuses the order.
+   * @throws ErrorInvalidInput when the merchant refuses the order with a 4xx. The merchant's response is logged, never
+   * answered to the caller.
    * @throws ErrorBadGateway when the merchant fails, or answers something that is not a commercetools order.
    */
   private async callOrderHook(
@@ -445,19 +542,40 @@ export class PunchoutService {
       return undefined;
     }
 
-    const answer = await this.merchantClient.post<unknown>(merchantOrderHookUrl, {
-      originalCartId,
-      cartId,
-      purchaseOrder: order,
-    });
+    const startedAt = Date.now();
 
-    if (!isOrder(answer)) {
+    getLogger().info({ poNumber: order.poNumber, cartId }, 'Calling the order hook');
+
+    const merchantOrder = await this.merchantClient
+      .post<Order>(merchantOrderHookUrl, { originalCartId, cartId, purchaseOrder: order })
+      .catch((error: unknown) => {
+        const durationMs = Date.now() - startedAt;
+
+        if (error instanceof MerchantRefusalError) {
+          getLogger().warn(
+            { durationMs, status: error.status, response: error.body },
+            'The order hook refused the purchase order',
+          );
+
+          throw new ErrorInvalidInput('The merchant refused the purchase order', { cause: error });
+        }
+
+        getLogger().warn({ durationMs, error }, 'The order hook failed');
+
+        throw error;
+      });
+
+    const durationMs = Date.now() - startedAt;
+
+    if (!isOrder(merchantOrder)) {
+      getLogger().warn({ durationMs }, 'The order hook answered something that is not a commercetools order');
+
       throw new ErrorBadGateway('The merchant answered something that is not a commercetools order');
     }
 
-    getLogger().info({ poNumber: order.poNumber, cartId, orderId: answer.id }, 'Order hook created the order');
+    getLogger().info({ orderId: merchantOrder.id, durationMs }, 'Order hook created the order');
 
-    return answer;
+    return merchantOrder;
   }
 
   /**
@@ -524,10 +642,11 @@ const getPurchaseOrderMaxAgeDays = (cart: Cart): number | undefined => {
 };
 
 /**
- * Whether the order hook's answer is a commercetools order, which has at least its id.
+ * Whether what the order hook answered is a commercetools order, which has at least its id. The merchant is another
+ * system, so its answer is checked even though the call is typed.
  */
-const isOrder = (answer: unknown): answer is Order =>
-  typeof answer === 'object' && answer !== null && 'id' in answer && typeof answer.id === 'string';
+const isOrder = (value: unknown): value is Order =>
+  typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string';
 
 /**
  * A cart transfer the gateway accepted, as the session's metadata keeps it.
@@ -560,9 +679,8 @@ const convertPunchoutSession = (
 ): PunchoutSession => ({
   id: session.id,
   operation: draft.operation,
-  customerId,
+  customer: { ...draft.customer, id: customerId },
   cartId: session.activeCart?.cartRef?.id,
-  buyer: draft.buyer,
   shippingAddress: draft.shippingAddress,
   externalSessionId: draft.externalSessionId,
   expiresAt: session.expiryAt,

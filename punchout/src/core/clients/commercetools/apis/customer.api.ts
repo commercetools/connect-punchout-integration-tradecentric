@@ -1,9 +1,6 @@
+import type { Customer } from '@commercetools/platform-sdk';
 import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
 import { quotePredicateText } from '@core/clients/commercetools/apis/query-predicate.js';
-
-export type CustomerSummary = {
-  id: string;
-};
 
 /**
  * The shape of a commercetools id.
@@ -19,14 +16,14 @@ export interface CustomerApi {
    *
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
-  findByIdOrKey(idOrKey: string): Promise<CustomerSummary | undefined>;
+  findByIdOrKey(idOrKey: string): Promise<Customer | undefined>;
 
   /**
    * The customer with an email, compared without case, or undefined when there is none.
    *
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
-  findByEmail(email: string): Promise<CustomerSummary | undefined>;
+  findByEmail(email: string): Promise<Customer | undefined>;
 }
 
 /**
@@ -37,20 +34,20 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
    * Looks the customer up by `key`, and by `id` too when the text is a UUID, which commercetools requires of an id
    * predicate.
    */
-  async findByIdOrKey(idOrKey: string): Promise<CustomerSummary | undefined> {
+  async findByIdOrKey(idOrKey: string): Promise<Customer | undefined> {
     const quoted = quotePredicateText(idOrKey);
     const where = UUID.test(idOrKey) ? `id=${quoted} or key=${quoted}` : `key=${quoted}`;
     const page = await this.executeRequest(this.dependencies.root.customers().get({ queryArgs: { where, limit: 1 } }));
 
     const customer = page.results[0];
 
-    return customer ? { id: customer.id } : undefined;
+    return customer;
   }
 
   /**
    * Looks the customer up by `lowercaseEmail`.
    */
-  async findByEmail(email: string): Promise<CustomerSummary | undefined> {
+  async findByEmail(email: string): Promise<Customer | undefined> {
     const page = await this.executeRequest(
       this.dependencies.root
         .customers()
@@ -59,6 +56,6 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
 
     const customer = page.results[0];
 
-    return customer ? { id: customer.id } : undefined;
+    return customer;
   }
 }

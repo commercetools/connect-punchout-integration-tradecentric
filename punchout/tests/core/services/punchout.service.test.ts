@@ -1,6 +1,7 @@
 import type { Cart } from '@commercetools/platform-sdk';
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
+import { MerchantRefusalError } from '@core/clients/errors/merchant-refusal.error.js';
 import { loadCoreConfig } from '@core/config/config.js';
 import {
   ErrorBadGateway,
@@ -10,7 +11,7 @@ import {
 } from '@core/libs/errors/app.error.js';
 import type { PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
 import { aCart, aCustomLineItem, aLineItem, anOrder, usd } from '@tests/helpers/cart.fixtures.js';
-import { aSession } from '@tests/helpers/commercetools.mock.js';
+import { aCustomer, aSession } from '@tests/helpers/commercetools.mock.js';
 import { testConfig, testEnvironment } from '@tests/helpers/config.helper.js';
 import { aCorePurchaseOrder, aPurchaseOrderLine, ORIGINAL_CART_ID } from '@tests/helpers/purchase-order.fixtures.js';
 import {
@@ -28,10 +29,10 @@ import {
 
 const draft: PunchoutSessionDraft = {
   operation: 'create',
-  buyer: {
+  customer: {
     email: 'contact@buyer.com',
     name: 'Contact Name',
-    id: 'contact.name',
+    externalId: 'contact.name',
   },
   shippingAddress: {
     id: 'Main',
@@ -56,20 +57,34 @@ const storedSession = (overrides: Partial<Session> = {}): Session =>
     ...overrides,
   });
 
-const knownBuyer = () => {
+const knownCustomer = () => {
   const customerApi = fakeCustomerApi();
-  vi.mocked(customerApi.findByIdOrKey).mockResolvedValue({ id: 'cus-1' });
-  vi.mocked(customerApi.findByEmail).mockResolvedValue({ id: 'cus-1' });
+  vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(aCustomer({ id: 'cus-1' }));
+  vi.mocked(customerApi.findByEmail).mockResolvedValue(aCustomer({ id: 'cus-1' }));
 
   return customerApi;
 };
 
+const unknownCustomer = () => {
+  const customerApi = fakeCustomerApi();
+  vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(undefined);
+  vi.mocked(customerApi.findByEmail).mockResolvedValue(undefined);
+
+  return customerApi;
+};
+
+const customerHookOffConfig = () => {
+  const { MERCHANT_CUSTOMER_HOOK_URL: _customerUrl, ...environment } = testEnvironment();
+
+  return loadCoreConfig(environment);
+};
+
 describe('PunchoutService.createPunchoutSession', () => {
-  test("it should keep the session in the Session API, with the buyer's customer", async () => {
+  test("it should keep the session in the Session API, with the customer's commercetools customer", async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
-    const customerApi = knownBuyer();
+    const customerApi = knownCustomer();
     const punchoutService = aPunchoutService({ sessionApi, customerApi });
 
     // Act
@@ -84,11 +99,11 @@ describe('PunchoutService.createPunchoutSession', () => {
     });
   });
 
-  test("it should find the customer by the buyer's email when no customer has its id", async () => {
+  test('it should find the customer by its email when no customer has its external id', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
-    const customerApi = knownBuyer();
+    const customerApi = knownCustomer();
     vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(undefined);
     const punchoutService = aPunchoutService({ sessionApi, customerApi });
 
@@ -103,17 +118,17 @@ describe('PunchoutService.createPunchoutSession', () => {
     });
   });
 
-  test('it should find the customer by email when the buyer has no id', async () => {
+  test('it should find the customer by email when it has no external id', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
-    const customerApi = knownBuyer();
+    const customerApi = knownCustomer();
     const punchoutService = aPunchoutService({ sessionApi, customerApi });
 
     // Act
     await punchoutService.createPunchoutSession({
       ...draft,
-      buyer: { email: 'contact@buyer.com' },
+      customer: { email: 'contact@buyer.com' },
     });
 
     // Assert
@@ -121,13 +136,28 @@ describe('PunchoutService.createPunchoutSession', () => {
     expect(customerApi.findByEmail).toHaveBeenCalledWith('contact@buyer.com');
   });
 
-  test('it should throw not found for a buyer no customer matches', async () => {
+  test('it should not call the customer hook when it finds the customer', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
-    const customerApi = fakeCustomerApi();
-    vi.mocked(customerApi.findByIdOrKey).mockResolvedValue(undefined);
-    vi.mocked(customerApi.findByEmail).mockResolvedValue(undefined);
-    const punchoutService = aPunchoutService({ sessionApi, customerApi });
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const merchantClient = fakeMerchantClient();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: knownCustomer(), merchantClient });
+
+    // Act
+    await punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    expect(merchantClient.post).not.toHaveBeenCalled();
+  });
+
+  test('it should throw not found for a customer no commercetools customer matches when the customer hook is off', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const punchoutService = aPunchoutService({
+      config: customerHookOffConfig(),
+      sessionApi,
+      customerApi: unknownCustomer(),
+    });
 
     // Act
     const act = punchoutService.createPunchoutSession(draft);
@@ -137,21 +167,209 @@ describe('PunchoutService.createPunchoutSession', () => {
     expect(sessionApi.create).not.toHaveBeenCalled();
   });
 
-  test('it should throw invalid input for a buyer without an id and an email', async () => {
+  test('it should not put the email in the not found error when the customer has no external id', async () => {
+    // Arrange
+    const punchoutService = aPunchoutService({ config: customerHookOffConfig(), customerApi: unknownCustomer() });
+
+    // Act
+    const act = punchoutService.createPunchoutSession({ ...draft, customer: { email: 'contact@buyer.com' } });
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorNotFound,
+      message: expect.not.stringContaining('contact@buyer.com'),
+    });
+  });
+
+  test('it should call the customer hook with the customer when no commercetools customer matches, and keep the session with the one it answers', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue({ id: 'cus-hook' });
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient });
+
+    // Act
+    await punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    expect(merchantClient.post).toHaveBeenCalledWith('https://shop.test/api/punchout/customers', {
+      customer: draft.customer,
+    });
+    expect(sessionApi.create).toHaveBeenCalledWith({
+      metadata: { punchout: draft },
+      customer: { customerRef: { id: 'cus-hook' } },
+    });
+  });
+
+  test('it should refuse with its own message, not the merchant one, when the customer hook refuses the customer', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, { message: 'No email' }));
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient });
+
+    // Act
+    const act = punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      constructor: ErrorInvalidOperation,
+      message: 'The merchant refused the customer',
+    });
+    expect(sessionApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should fail as a bad gateway when the customer hook fails', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockRejectedValue(new ErrorBadGateway('The merchant failed'));
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient });
+
+    // Act
+    const act = punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    expect(sessionApi.create).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['an empty object', {}],
+    ['a text', 'cus-hook'],
+    ['an id that is not a text', { id: 4512 }],
+  ])('it should not find the customer when the customer hook responds %s', async (_case, response) => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue(response);
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient });
+
+    // Act
+    const act = punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorNotFound);
+    expect(sessionApi.create).not.toHaveBeenCalled();
+  });
+
+  test('it should log the call to the customer hook with the email masked, and how long the hook took to pick the customer', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue({ id: 'cus-hook' });
+    const logger = fakeLogger();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
+
+    // Act
+    await punchoutService.createPunchoutSession(draft);
+
+    // Assert
+    expect(logger.info).toHaveBeenCalledWith(
+      { externalId: 'contact.name', email: 'con***' },
+      'Calling the customer hook',
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      { customerId: 'cus-hook', durationMs: expect.any(Number) },
+      'Customer hook picked the customer',
+    );
+    expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain('contact@buyer.com');
+  });
+
+  test('it should log the call to the customer hook without an email when the customer has none', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue({ id: 'cus-hook' });
+    const logger = fakeLogger();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
+
+    // Act
+    await punchoutService.createPunchoutSession({ ...draft, customer: { externalId: 'contact.name' } });
+
+    // Assert
+    expect(logger.info).toHaveBeenCalledWith({ externalId: 'contact.name' }, 'Calling the customer hook');
+    expect(logger.info).not.toHaveBeenCalledWith(
+      expect.objectContaining({ email: expect.anything() }),
+      'Calling the customer hook',
+    );
+  });
+
+  test('it should log a warning with the merchant status and response, and how long the hook took, when the merchant refuses the customer', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, { message: 'No email' }));
+    const logger = fakeLogger();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
+
+    // Act
+    await expect(punchoutService.createPunchoutSession(draft)).rejects.toBeInstanceOf(ErrorInvalidOperation);
+
+    // Assert
+    expect(logger.warn).toHaveBeenCalledWith(
+      { durationMs: expect.any(Number), status: 422, response: { message: 'No email' } },
+      'The customer hook refused the customer',
+    );
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('contact@buyer.com');
+  });
+
+  test('it should log a warning with how long the hook took when the merchant fails', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockRejectedValue(new ErrorBadGateway('The merchant failed'));
+    const logger = fakeLogger();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
+
+    // Act
+    await expect(punchoutService.createPunchoutSession(draft)).rejects.toBeInstanceOf(ErrorBadGateway);
+
+    // Assert
+    expect(logger.warn).toHaveBeenCalledWith(
+      { durationMs: expect.any(Number), error: expect.any(ErrorBadGateway) },
+      'The customer hook failed',
+    );
+  });
+
+  test('it should log a warning with the response and how long the hook took when it responds without a customer id', async () => {
+    // Arrange
+    const sessionApi = fakeSessionApi();
+    const merchantClient = fakeMerchantClient();
+    vi.mocked(merchantClient.post).mockResolvedValue({ id: 4512 });
+    const logger = fakeLogger();
+    const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
+
+    // Act
+    await expect(punchoutService.createPunchoutSession(draft)).rejects.toBeInstanceOf(ErrorNotFound);
+
+    // Assert
+    expect(logger.warn).toHaveBeenCalledWith(
+      { durationMs: expect.any(Number), response: { id: 4512 } },
+      'The customer hook responded without a customer id',
+    );
+  });
+
+  test('it should throw invalid input for a customer without an external id and an email', async () => {
     // Arrange
     const customerApi = fakeCustomerApi();
-    const punchoutService = aPunchoutService({ customerApi });
+    const merchantClient = fakeMerchantClient();
+    const punchoutService = aPunchoutService({ customerApi, merchantClient });
 
     // Act
     const act = punchoutService.createPunchoutSession({
       ...draft,
-      buyer: { name: 'Contact Name' },
+      customer: { name: 'Contact Name' },
     });
 
     // Assert
     await expect(act).rejects.toBeInstanceOf(ErrorInvalidInput);
     expect(customerApi.findByIdOrKey).not.toHaveBeenCalled();
     expect(customerApi.findByEmail).not.toHaveBeenCalled();
+    expect(merchantClient.post).not.toHaveBeenCalled();
   });
 
   test("it should answer the merchant's start url with the session id", async () => {
@@ -160,7 +378,7 @@ describe('PunchoutService.createPunchoutSession', () => {
     vi.mocked(sessionApi.create).mockResolvedValue(storedSession());
     const punchoutService = aPunchoutService({
       sessionApi,
-      customerApi: knownBuyer(),
+      customerApi: knownCustomer(),
     });
 
     // Act
@@ -174,7 +392,7 @@ describe('PunchoutService.createPunchoutSession', () => {
 });
 
 describe('PunchoutService.getPunchoutSession', () => {
-  test('it should answer what the merchant needs to sign the buyer in', async () => {
+  test('it should answer what the merchant needs to sign the customer in', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     vi.mocked(sessionApi.get).mockResolvedValue(storedSession());
@@ -187,8 +405,12 @@ describe('PunchoutService.getPunchoutSession', () => {
     expect(session).toEqual({
       id: 'ses-1',
       operation: 'create',
-      customerId: 'cus-1',
-      buyer: draft.buyer,
+      customer: {
+        id: 'cus-1',
+        externalId: 'contact.name',
+        email: 'contact@buyer.com',
+        name: 'Contact Name',
+      },
       shippingAddress: draft.shippingAddress,
       externalSessionId: 'fV6ae1e2e82fa51',
       expiresAt: '2026-10-29T11:00:00.000Z',
@@ -855,10 +1077,10 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.cartApi.update).toHaveBeenCalledTimes(1);
   });
 
-  test('it should refuse with the merchant message and delete the new cart when the order hook refuses', async () => {
+  test('it should refuse with its own message, not the merchant one, and delete the new cart when the order hook refuses', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.merchantClient.post).mockRejectedValue(new ErrorInvalidInput('SKU-1 is discontinued'));
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, 'SKU-1 is discontinued'));
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
@@ -866,10 +1088,63 @@ describe('PunchoutService.createPurchaseOrder', () => {
     // Assert
     await expect(act).rejects.toMatchObject({
       constructor: ErrorInvalidInput,
-      message: 'SKU-1 is discontinued',
+      message: 'The merchant refused the purchase order',
     });
     expect(setup.orderApi.createFromCart).not.toHaveBeenCalled();
     expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID, version: 3 }));
+  });
+
+  test('it should log the call to the order hook, and how long it took to create the order', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockResolvedValue(anOrder({ id: 'order-hook', orderNumber: 'SO-1' }));
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
+
+    // Assert
+    expect(setup.logger.info).toHaveBeenCalledWith(
+      { poNumber: 'PO-123', cartId: NEW_CART_ID },
+      'Calling the order hook',
+    );
+    expect(setup.logger.info).toHaveBeenCalledWith(
+      { orderId: 'order-hook', durationMs: expect.any(Number) },
+      'Order hook created the order',
+    );
+  });
+
+  test('it should log a warning with the merchant status and response, and how long the hook took, when the merchant refuses the order', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, 'SKU-1 is discontinued'));
+
+    // Act
+    await expect(servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder())).rejects.toBeInstanceOf(
+      ErrorInvalidInput,
+    );
+
+    // Assert
+    expect(setup.logger.warn).toHaveBeenCalledWith(
+      { durationMs: expect.any(Number), status: 422, response: 'SKU-1 is discontinued' },
+      'The order hook refused the purchase order',
+    );
+  });
+
+  test('it should log a warning with how long the hook took when the merchant fails', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(new ErrorBadGateway('The merchant failed'));
+
+    // Act
+    await expect(servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder())).rejects.toBeInstanceOf(
+      ErrorBadGateway,
+    );
+
+    // Assert
+    expect(setup.logger.warn).toHaveBeenCalledWith(
+      { durationMs: expect.any(Number), error: expect.any(ErrorBadGateway) },
+      'The order hook failed',
+    );
   });
 
   test('it should fail as a bad gateway and delete the new cart when the order hook fails', async () => {

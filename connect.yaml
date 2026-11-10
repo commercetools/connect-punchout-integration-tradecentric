@@ -17,8 +17,8 @@ deployAs:
         - key: MERCHANT_ERROR_URL
           description: Merchant page that explains why a punchout session could not open. The connector appends ?error=<type>
           required: true
-        - key: MERCHANT_BUYER_HOOK_URL
-          description: Buyer hook. Optional merchant endpoint that picks the customer for a buyer, or refuses the buyer
+        - key: MERCHANT_CUSTOMER_HOOK_URL
+          description: Customer hook. Optional merchant endpoint that picks the customer when the connector finds none, or refuses it
           required: false
         - key: MERCHANT_ORDER_HOOK_URL
           description: Order hook. Optional merchant endpoint that creates the order from the cart built from a purchase order, and answers it. Without it, the connector creates the order

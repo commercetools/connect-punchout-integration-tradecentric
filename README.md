@@ -86,7 +86,7 @@ sequenceDiagram
 
 The goal is to sign the requisitioner into the merchant site in punchout mode, as a known buyer of their company. TradeCentric sends only what the buyer's e-procurement system chose to send, which is sometimes not even an email.
 
-The connector looks for the commercetools customer whose id or key is the buyer's id, else the one with the buyer's email. When none matches, it asks the [customer hook](docs/openapi.yaml), if there is one, which picks or creates the customer or refuses the buyer. A buyer that cannot be signed in is refused the way TradeCentric expects, with the merchant's error page as `start_url`. Otherwise the connector keeps the session in the commercetools Session API for one hour and answers the start URL with the session id as `?session=<id>`. The merchant site reads the session from it to sign the customer in.
+The connector looks for the commercetools customer whose id or key is the buyer's id, else the one with the buyer's email. When none matches, it asks the [customer hook](docs/openapi.yaml), if there is one, which picks or creates the customer or refuses the buyer. A buyer that cannot be signed in is refused the way TradeCentric expects, with the merchant's error page as `start_url`. Otherwise the connector keeps the session in the commercetools Session API for six hours and answers the start URL with the session id as `?session=<id>`. The merchant site reads the session from it to sign the customer in.
 
 ### 2. Transfer the cart
 

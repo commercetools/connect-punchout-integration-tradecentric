@@ -95,6 +95,7 @@ describe('PunchoutService.createPunchoutSession', () => {
     expect(customerApi.findByEmail).not.toHaveBeenCalled();
     expect(sessionApi.create).toHaveBeenCalledWith({
       metadata: { punchout: draft },
+      expiresInSeconds: 21600,
       customer: { customerRef: { id: 'cus-1' } },
     });
   });
@@ -114,6 +115,7 @@ describe('PunchoutService.createPunchoutSession', () => {
     expect(customerApi.findByEmail).toHaveBeenCalledWith('contact@buyer.com');
     expect(sessionApi.create).toHaveBeenCalledWith({
       metadata: { punchout: draft },
+      expiresInSeconds: 21600,
       customer: { customerRef: { id: 'cus-1' } },
     });
   });
@@ -198,6 +200,7 @@ describe('PunchoutService.createPunchoutSession', () => {
     });
     expect(sessionApi.create).toHaveBeenCalledWith({
       metadata: { punchout: draft },
+      expiresInSeconds: 21600,
       customer: { customerRef: { id: 'cus-hook' } },
     });
   });

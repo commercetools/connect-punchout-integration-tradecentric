@@ -13,12 +13,14 @@ export type SessionCustomerRef = { customerRef: { id?: string; externalId?: stri
  */
 export type SessionDraft = {
   metadata: Record<string, unknown>;
+  expiresInSeconds?: number;
   cart?: SessionCartRef;
   customer?: SessionCustomerRef;
 };
 
 /**
- * A session of the commercetools Session API. It lasts an hour, expires on its own at `expiryAt` and cannot be deleted.
+ * A session of the commercetools Session API. It lasts `expiresInSeconds` from its creation, expires on its own at
+ * `expiryAt` and cannot be deleted.
  */
 export type Session = {
   id: string;

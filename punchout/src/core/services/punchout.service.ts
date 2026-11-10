@@ -65,7 +65,7 @@ export class PunchoutService {
 
   /**
    * Finds the commercetools customer by external id or email, or asks the customer hook for it when none matches,
-   * keeps the session in the commercetools Session API, where it expires within the hour, and answers the merchant's
+   * keeps the session in the commercetools Session API, where it expires after six hours, and answers the merchant's
    * start URL with the session id.
    *
    * @throws ErrorInvalidInput when the customer has no external id and no email.
@@ -79,6 +79,7 @@ export class PunchoutService {
 
     const session = await this.commercetoolsClient.session.create({
       metadata: { punchout: draft },
+      expiresInSeconds: SESSION_EXPIRES_IN_SECONDS,
       customer: { customerRef: { id: customerId } },
     });
 
@@ -610,6 +611,11 @@ export class PunchoutService {
     }
   }
 }
+
+/**
+ * How long a PunchOut session lasts in the Session API: six hours.
+ */
+const SESSION_EXPIRES_IN_SECONDS = 6 * 60 * 60;
 
 /**
  * Milliseconds in a day.

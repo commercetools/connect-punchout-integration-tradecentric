@@ -14,8 +14,27 @@ post:
     into whole cents. A discount on the whole cart sits in no line, so the transfer leaves it out and the connector
     logs a warning.
 
-    The merchant can describe the cart in its own words. Each attribute of the body that describes the cart
-    states under **Default** where the connector reads it when the merchant does not send it.
+    The merchant needs to send only the cart id. The connector describes each line from what the cart holds, in this
+    order, and the merchant can override any of it per line in the body.
+
+    | Sent to TradeCentric | Read from the cart | Default | Merchant can override |
+    |---|---|---|---|
+    | `items[].description` | The line's `name`, in the line's locale | The SKU, when the name has no value in any locale | `product.description` |
+    | `items[].uom` | Variant attribute `unitOfMeasure` | `EA` | `product.unitOfMeasure` |
+    | `items[].classification` | Variant attribute `classification` | `unknown` | `product.classification` |
+    | `items[].classdomain` | Variant attribute `classificationScheme` | `UNSPSC` when the line has a classification, otherwise left out | `product.classificationScheme` |
+    | `items[].data.manufacturer` | Variant attribute `manufacturerName` | Left out | `product.manufacturerName` |
+    | `items[].data.manufacturer_id` | Variant attribute `manufacturerPartNumber` | Left out | `product.manufacturerPartNumber` |
+    | `items[].data.lead_time` | Custom field `leadTimeDays` of the line item | Left out | `leadTimeDays` |
+
+    The attributes are read from the variant of each line item, so they must exist in the product type of the product and
+    carry a value on the variant. The connector turns text, numbers, enum keys and localized text into plain text, and
+    ignores empty values. A custom line item has no variant, so it reads the same names from the custom fields of the line
+    itself, which needs a custom type for custom line items. `leadTimeDays` is a custom field of the line item rather than a
+    product attribute, because it depends on the address and the stock. It must be a number of days that is not negative.
+
+    Each attribute of the body that describes the cart states under **Default** where the connector reads it when the
+    merchant does not send it.
 
     A session transfers one cart, once. TradeCentric receives the cart first and the connector freezes it
     afterwards, so nobody changes it. Sending a cart again, or another one, is refused with `InvalidOperation`.

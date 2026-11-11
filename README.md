@@ -92,6 +92,26 @@ The connector looks for the commercetools customer whose id or key is the buyer'
 
 The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the connector the cart id, and the connector reads the cart, builds the return cart from it, sends it to TradeCentric and answers the URL to redirect the browser to.
 
+The connector reads what it needs to describe each line from the cart, and the merchant only sends the cart id. Product data that commercetools does not hold by default lives in variant attributes, so the merchant adds them to the product type and fills them in on the products it sells through PunchOut. A line without a value gets the default, so the transfer never fails for a missing attribute.
+
+| Sent to TradeCentric | Read from the cart | Default | Merchant can override |
+|---|---|---|---|
+| `items[].description` | The line's `name`, in the line's locale | The SKU, when the name has no value in any locale | `product.description` |
+| `items[].uom` | Variant attribute `unitOfMeasure` | `EA` | `product.unitOfMeasure` |
+| `items[].classification` | Variant attribute `classification` | `unknown` | `product.classification` |
+| `items[].classdomain` | Variant attribute `classificationScheme` | `UNSPSC` when the line has a classification, otherwise left out | `product.classificationScheme` |
+| `items[].data.manufacturer` | Variant attribute `manufacturerName` | Left out | `product.manufacturerName` |
+| `items[].data.manufacturer_id` | Variant attribute `manufacturerPartNumber` | Left out | `product.manufacturerPartNumber` |
+| `items[].data.lead_time` | Custom field `leadTimeDays` of the line item | Left out | `leadTimeDays` |
+
+The attributes are read from the variant of each line item, so they must exist in the product type of the product and
+carry a value on the variant. The connector turns text, numbers, enum keys and localized text into plain text, and
+ignores empty values. A custom line item has no variant, so it reads the same names from the custom fields of the line
+itself, which needs a custom type for custom line items. `leadTimeDays` is a custom field of the line item rather than a
+product attribute, because it depends on the address and the stock. It must be a number of days that is not negative.
+
+The merchant can still send the cart id with overrides per line, for the values it does not keep on the product. What it sends wins over the table. The [API reference](docs/openapi.yaml) lists every field.
+
 Every line carries a supplier auxiliary id built from the cart id and the id of the line, `<cart id>.<cart line id>`. It comes back on the purchase order line, so the purchase order can be traced back to the transferred cart.
 
 ### 3. Purchase order
@@ -104,7 +124,9 @@ The connector finds the cart the purchase order comes from, checks it, and build
 
 The full contract is [`docs/openapi.yaml`](docs/openapi.yaml), an OpenAPI 3.1 description of every endpoint the connector exposes and of the two hooks it calls. It lists every attribute with its type, and for each optional attribute it says where the connector reads the value when it is not provided. The hooks are described as webhooks, with what the merchant implements, the signature it verifies and what each answer means.
 
-To read it as a page, run `npx @redocly/cli preview-docs docs/openapi.yaml`, or `npx @redocly/cli build-docs docs/openapi.yaml` to write a static `redoc-static.html`. `npx @redocly/cli lint docs/openapi.yaml` validates it.
+`.github/workflows/docs.yml` publishes it as a page on GitHub Pages on every push to `main` that changes `docs/`.
+
+To read it locally as a page, run `npx @redocly/cli preview-docs docs/openapi.yaml`, or `npx @redocly/cli build-docs docs/openapi.yaml` to write a static `redoc-static.html`. `npx @redocly/cli lint docs/openapi.yaml` validates it.
 
 | Called by | Endpoint | Purpose |
 |---|---|---|

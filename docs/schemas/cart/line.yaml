@@ -6,7 +6,8 @@ description: |
   enum gives its key, a localized text its value in the line's locale, a number or a boolean becomes text, a list gives
   its first usable element, and empty text counts as nothing.
 
-  A line item reads its defaults from its variant attributes. A custom line item has no variant, so its defaults are
+  A line item reads its defaults from its variant attributes, which must exist in the product type of its product and
+  have a value on the variant. A custom line item has no variant, so its defaults are
   custom fields of the line itself, named like the attribute. A merchant that wants them needs a custom type for custom
   line items with those fields.
 properties:

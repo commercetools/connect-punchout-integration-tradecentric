@@ -63,6 +63,19 @@ export class ErrorInvalidOperation extends AppError {
 }
 
 /**
+ * The session the request names cannot be used as a punchout session, because it is not active, is not a punchout
+ * session or has no customer.
+ */
+export class ErrorInvalidPunchoutSession extends AppError {
+  /**
+   * @param message what is invalid about the session, in terms the caller can fix.
+   */
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super('InvalidPunchoutSession', 400, message, options);
+  }
+}
+
+/**
  * The caller did not prove who it is, or proved it with a credential that is not valid.
  */
 export class ErrorUnauthorized extends AppError {

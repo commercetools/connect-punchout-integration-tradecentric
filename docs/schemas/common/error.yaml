@@ -14,6 +14,6 @@ properties:
       properties:
         code:
           type: string
-          enum: [InvalidInput, InvalidOperation, ResourceNotFound]
+          enum: [InvalidInput, InvalidOperation, InvalidPunchoutSession, ResourceNotFound]
         message:
           type: string

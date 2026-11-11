@@ -17,6 +17,7 @@ import {
   ErrorBadGateway,
   ErrorInvalidInput,
   ErrorInvalidOperation,
+  ErrorInvalidPunchoutSession,
   ErrorNotFound,
 } from '@core/libs/errors/app.error.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
@@ -92,7 +93,7 @@ export class PunchoutService {
    * Gets the Punchout session
    *
    * @throws ErrorNotFound when the session does not exist.
-   * @throws ErrorInvalidOperation when the session has expired, is not a punchout session or has no customer.
+   * @throws ErrorInvalidPunchoutSession when the session is not active, is not a punchout session or has no customer.
    */
   async getPunchoutSession(sessionId: string): Promise<PunchoutSession> {
     const session = await this.commercetoolsClient.session.get(sessionId);
@@ -102,15 +103,15 @@ export class PunchoutService {
     const customerId = session.customer?.customerRef.id;
 
     if (session.state !== 'ACTIVE') {
-      throw new ErrorInvalidOperation(`The session is ${session.state}, and only an active session can be used`);
+      throw new ErrorInvalidPunchoutSession(`The session is ${session.state}, and only an active session can be used`);
     }
 
     if (!isPunchoutSessionDraft(draft)) {
-      throw new ErrorInvalidOperation('The session is not a punchout session');
+      throw new ErrorInvalidPunchoutSession('The session is not a punchout session');
     }
 
     if (!customerId) {
-      throw new ErrorInvalidOperation('The punchout session has no customer');
+      throw new ErrorInvalidPunchoutSession('The punchout session has no customer');
     }
 
     return convertPunchoutSession(session, draft, customerId);
@@ -123,8 +124,8 @@ export class PunchoutService {
    *
    * @param draft the cart id and what the merchant says about its lines.
    * @throws ErrorNotFound when the session or the cart does not exist, or the cart is not the buyer's.
-   * @throws ErrorInvalidOperation when the session has expired, is not a punchout session or has no customer, the
-   * session already sent a cart, the cart is neither active nor frozen.
+   * @throws ErrorInvalidPunchoutSession when the session is not active, is not a punchout session or has no customer.
+   * @throws ErrorInvalidOperation when the session already sent a cart, the cart is neither active nor frozen.
    * @throws ErrorBadGateway when the gateway refuses or fails.
    */
   async transferCart(sessionId: string, draft: PunchoutCartDraft): Promise<PunchoutCartResult> {

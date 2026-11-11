@@ -7,6 +7,7 @@ import {
   ErrorBadGateway,
   ErrorInvalidInput,
   ErrorInvalidOperation,
+  ErrorInvalidPunchoutSession,
   ErrorNotFound,
 } from '@core/libs/errors/app.error.js';
 import type { PunchoutSessionDraft } from '@core/services/types/punchout.type.js';
@@ -435,7 +436,7 @@ describe('PunchoutService.getPunchoutSession', () => {
 
     // Assert
     await expect(act).rejects.toMatchObject({
-      constructor: ErrorInvalidOperation,
+      constructor: ErrorInvalidPunchoutSession,
       message: expect.stringMatching(reason),
     });
   });

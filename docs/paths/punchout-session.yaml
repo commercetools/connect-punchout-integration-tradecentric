@@ -18,8 +18,8 @@ get:
             $ref: '../schemas/merchant/punchout-session.yaml'
     '400':
       description: |
-        `InvalidOperation` when the session has expired, is not a punchout session or has no customer. The message
-        says which.
+        `InvalidPunchoutSession` when the session is not active, is not a punchout session or has no customer. The
+        message says which.
       content:
         application/json:
           schema:

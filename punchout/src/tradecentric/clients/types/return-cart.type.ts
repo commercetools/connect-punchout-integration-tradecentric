@@ -24,7 +24,7 @@ export type ReturnCartRequest = {
 
 /**
  * One line of the return cart. `supplierauxid` carries the cart id and the id of the line, which come back on the
- * purchase order.
+ * purchase order. TradeCentric expects `classification` and `classdomain` on every line, null when there is no value.
  */
 export type ReturnCartItem = {
   quantity: number;
@@ -34,8 +34,8 @@ export type ReturnCartItem = {
   unitprice: number;
   currency: string;
   uom: string;
-  classification?: string;
-  classdomain?: string;
+  classification: string | null;
+  classdomain: string | null;
   language?: string;
   data?: {
     manufacturer?: string;

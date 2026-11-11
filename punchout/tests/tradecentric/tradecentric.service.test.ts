@@ -194,6 +194,7 @@ describe('TradeCentricService.sendCart', () => {
             currency: 'USD',
             uom: 'EA',
             classification: '24101600',
+            classdomain: null,
             language: 'en-US',
           },
         ],

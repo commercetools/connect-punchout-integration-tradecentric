@@ -21,8 +21,8 @@ post:
     |---|---|---|---|
     | `items[].description` | The line's `name`, in the line's locale | The SKU, when the name has no value in any locale | `product.description` |
     | `items[].uom` | Variant attribute `unitOfMeasure` | `EA` | `product.unitOfMeasure` |
-    | `items[].classification` | Variant attribute `classification` | `unknown` | `product.classification` |
-    | `items[].classdomain` | Variant attribute `classificationScheme` | `UNSPSC` when the line has a classification, otherwise left out | `product.classificationScheme` |
+    | `items[].classification` | Variant attribute `classification` | Sent as `null` | `product.classification` |
+    | `items[].classdomain` | Variant attribute `classificationScheme` | Sent as `null` | `product.classificationScheme` |
     | `items[].data.manufacturer` | Variant attribute `manufacturerName` | Left out | `product.manufacturerName` |
     | `items[].data.manufacturer_id` | Variant attribute `manufacturerPartNumber` | Left out | `product.manufacturerPartNumber` |
     | `items[].data.lead_time` | Custom field `leadTimeDays` of the line item | Left out | `leadTimeDays` |

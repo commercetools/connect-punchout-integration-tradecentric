@@ -50,17 +50,18 @@ properties:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].classification`. TradeCentric requires one on every line.
+          Sent to TradeCentric as `items[].classification`.
 
-          **Default:** the variant attribute `classification` (the custom field of a custom line item) → `unknown`.
+          **Default:** the variant attribute `classification` (the custom field of a custom line item), otherwise sent
+          as `null`.
       classificationScheme:
         type: string
         minLength: 1
         description: |
           Sent to TradeCentric as `items[].classdomain`.
 
-          **Default:** the variant attribute `classificationScheme` → `UNSPSC` when the line has a classification,
-          otherwise left out. A line sent with the default classification `unknown` has no scheme.
+          **Default:** the variant attribute `classificationScheme` (the custom field of a custom line item), otherwise
+          sent as `null`.
       manufacturerName:
         type: string
         minLength: 1

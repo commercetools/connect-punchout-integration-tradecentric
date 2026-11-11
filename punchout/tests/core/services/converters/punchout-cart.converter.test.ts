@@ -45,7 +45,7 @@ const aTypeReference = (): TypeReference => ({ typeId: 'type', id: 'type-1' });
 const classified = { product: { classification: '24101600' } };
 
 /**
- * A request that classifies every line of the cart, which the converter requires, and says nothing else.
+ * A request that classifies every line of the cart and says nothing else.
  */
 const classifyAll = (cart: Cart): PunchoutCartDraft => ({
   id: cart.id,
@@ -117,7 +117,6 @@ describe('convertPunchoutCart lines', () => {
           language: 'en-US',
           unitOfMeasure: 'EA',
           classification: '24101600',
-          classificationScheme: 'UNSPSC',
           imageUrl: 'https://cdn.test/hook.jpg',
         },
       ],
@@ -275,9 +274,9 @@ describe('convertPunchoutCart lines', () => {
     // Assert
     expect(transfer.lines[0]).toMatchObject({
       classification: '80141600',
-      classificationScheme: 'UNSPSC',
       leadTimeDays: 2,
     });
+    expect(transfer.lines[0]?.classificationScheme).toBeUndefined();
   });
 
   test('it should prefer what the request says over the cart', () => {
@@ -329,11 +328,11 @@ describe('convertPunchoutCart lines', () => {
     expect(transfer.lines[1]).toMatchObject({
       unitOfMeasure: 'LOT',
       classification: '80141600',
-      classificationScheme: 'UNSPSC',
     });
+    expect(transfer.lines[1]?.classificationScheme).toBeUndefined();
   });
 
-  test('it should classify a line as unknown, without a scheme, when neither the draft nor the cart gives one', () => {
+  test('it should leave the classification and its scheme out when neither the draft nor the cart gives them', () => {
     // Arrange
     const cart = aCart({ customLineItems: [aCustomLineItem()] });
 
@@ -343,7 +342,7 @@ describe('convertPunchoutCart lines', () => {
     // Assert
     expect(transfer.lines).toHaveLength(2);
     for (const line of transfer.lines) {
-      expect(line.classification).toBe('unknown');
+      expect(line.classification).toBeUndefined();
       expect(line.classificationScheme).toBeUndefined();
     }
   });

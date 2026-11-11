@@ -14,16 +14,6 @@ import type {
 const DEFAULT_UNIT_OF_MEASURE = 'EA';
 
 /**
- * The classification scheme of a line that has a classification but no scheme.
- */
-const DEFAULT_CLASSIFICATION_SCHEME = 'UNSPSC';
-
-/**
- * The classification of a line the draft and the cart give none for, so the gateway always receives one.
- */
-const DEFAULT_CLASSIFICATION = 'unknown';
-
-/**
  * The language of a line whose name has no value in any locale, in a cart without a locale.
  */
 const DEFAULT_LOCALE = 'en-US';
@@ -166,13 +156,14 @@ const getUnitOfMeasureFromLineItem = (
 };
 
 /**
- * The classification of a line item: the draft's, else the attribute `classification` of its variant, else the default.
+ * The classification of a line item: the draft's, else the attribute `classification` of its variant. Undefined when
+ * it has none.
  */
 const getClassificationFromLineItem = (
   lineItem: LineItem,
   locale: string,
   lineDraft: PunchoutCartLineDraft | undefined,
-): string => {
+): string | undefined => {
   const draftValue = lineDraft?.product?.classification;
   if (draftValue !== undefined) {
     return draftValue;
@@ -183,12 +174,12 @@ const getClassificationFromLineItem = (
     return attributeValue;
   }
 
-  return DEFAULT_CLASSIFICATION;
+  return undefined;
 };
 
 /**
- * The classification scheme of a line item: the draft's, else the attribute `classificationScheme` of its variant,
- * else the default when the line has a classification. Undefined otherwise.
+ * The classification scheme of a line item: the draft's, else the attribute `classificationScheme` of its variant.
+ * Undefined when it has none.
  */
 const getClassificationSchemeFromLineItem = (
   lineItem: LineItem,
@@ -203,11 +194,6 @@ const getClassificationSchemeFromLineItem = (
   const attributeValue = normalizeText(findAttribute(lineItem, 'classificationScheme'), locale);
   if (attributeValue !== undefined) {
     return attributeValue;
-  }
-
-  const hasClassification = getClassificationFromLineItem(lineItem, locale, lineDraft) !== DEFAULT_CLASSIFICATION;
-  if (hasClassification) {
-    return DEFAULT_CLASSIFICATION_SCHEME;
   }
 
   return undefined;
@@ -296,13 +282,14 @@ const getUnitOfMeasureFromCustomLineItem = (
 };
 
 /**
- * The classification of a custom line item: the draft's, else its custom field `classification`, else the default.
+ * The classification of a custom line item: the draft's, else its custom field `classification`. Undefined when it has
+ * none.
  */
 const getClassificationFromCustomLineItem = (
   customLineItem: CustomLineItem,
   locale: string,
   lineDraft: PunchoutCartLineDraft | undefined,
-): string => {
+): string | undefined => {
   const draftValue = lineDraft?.product?.classification;
   if (draftValue !== undefined) {
     return draftValue;
@@ -313,12 +300,12 @@ const getClassificationFromCustomLineItem = (
     return customFieldValue;
   }
 
-  return DEFAULT_CLASSIFICATION;
+  return undefined;
 };
 
 /**
- * The classification scheme of a custom line item: the draft's, else its custom field `classificationScheme`, else
- * the default when the line has a classification. Undefined otherwise.
+ * The classification scheme of a custom line item: the draft's, else its custom field `classificationScheme`.
+ * Undefined when it has none.
  */
 const getClassificationSchemeFromCustomLineItem = (
   customLineItem: CustomLineItem,
@@ -333,12 +320,6 @@ const getClassificationSchemeFromCustomLineItem = (
   const customFieldValue = normalizeText(customLineItem.custom?.fields.classificationScheme, locale);
   if (customFieldValue !== undefined) {
     return customFieldValue;
-  }
-
-  const hasClassification =
-    getClassificationFromCustomLineItem(customLineItem, locale, lineDraft) !== DEFAULT_CLASSIFICATION;
-  if (hasClassification) {
-    return DEFAULT_CLASSIFICATION_SCHEME;
   }
 
   return undefined;

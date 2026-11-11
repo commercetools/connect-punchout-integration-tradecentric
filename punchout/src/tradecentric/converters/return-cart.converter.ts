@@ -3,7 +3,8 @@ import type { ReturnCartItem, ReturnCartRequest } from '@tradecentric/clients/ty
 
 /**
  * Converts the cart transfer into TradeCentric's return cart. The cart cannot be edited from the e-procurement system,
- * so `edit_mode` is always 0. Fields the transfer does not carry are left out.
+ * so `edit_mode` is always 0. The classification and its scheme are always sent, as null when the transfer has none.
+ * The other fields the transfer does not carry are left out.
  *
  * @param transfer the cart, in the connector's types.
  */
@@ -41,8 +42,8 @@ const convertReturnCartItem = (line: PunchoutCartLine, transfer: PunchoutCart): 
     unitprice: line.unitPrice,
     currency: transfer.currency,
     uom: line.unitOfMeasure,
-    classification: line.classification,
-    classdomain: line.classificationScheme,
+    classification: line.classification ?? null,
+    classdomain: line.classificationScheme ?? null,
     language: line.language,
     data: hasData ? data : undefined,
   };

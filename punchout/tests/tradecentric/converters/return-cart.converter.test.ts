@@ -96,6 +96,32 @@ describe('convertReturnCart', () => {
     expect(returnCart.body.items[0]?.supplierauxid.length).toBeLessThanOrEqual(100);
   });
 
+  test('it should send the classification and its scheme as null when the cart has none', () => {
+    // Arrange
+    const transfer: PunchoutCart = {
+      cartId: 'cart-12',
+      currency: 'USD',
+      total: 10,
+      lines: [
+        {
+          id: 'li-1',
+          sku: 'SKU-1',
+          quantity: 1,
+          unitPrice: 10,
+          description: 'Washer',
+          language: 'en-US',
+          unitOfMeasure: 'EA',
+        },
+      ],
+    };
+
+    // Act
+    const returnCart = convertReturnCart(transfer);
+
+    // Assert
+    expect(returnCart.body.items[0]).toMatchObject({ uom: 'EA', classification: null, classdomain: null });
+  });
+
   test('it should leave out what the cart does not carry', () => {
     // Arrange
     const transfer: PunchoutCart = {
@@ -135,6 +161,7 @@ describe('convertReturnCart', () => {
             currency: 'EUR',
             uom: 'EA',
             classification: '31161800',
+            classdomain: null,
             language: 'de-DE',
           },
         ],

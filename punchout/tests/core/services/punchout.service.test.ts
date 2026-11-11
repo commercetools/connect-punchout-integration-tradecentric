@@ -510,7 +510,6 @@ describe('PunchoutService.transferCart', () => {
             language: 'en-US',
             unitOfMeasure: 'EA',
             classification: '24101600',
-            classificationScheme: 'UNSPSC',
           },
         ],
       },
@@ -741,7 +740,7 @@ describe('PunchoutService.transferCart', () => {
     );
   });
 
-  test('it should send lines without a classification as unknown', async () => {
+  test('it should send lines without a classification without one', async () => {
     // Arrange
     const cart = aCart({ customLineItems: [aCustomLineItem()] });
     const { punchoutGatewayService, punchoutService } = transferWorld({ cart });
@@ -750,18 +749,11 @@ describe('PunchoutService.transferCart', () => {
     await punchoutService.transferCart('ses-1', { id: cartId });
 
     // Assert
-    expect(punchoutGatewayService.sendCart).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        lines: [
-          expect.objectContaining({ sku: 'SKU-1', classification: 'unknown' }),
-          expect.objectContaining({
-            sku: 'handling-fee',
-            classification: 'unknown',
-          }),
-        ],
-      }),
-    );
+    const lines = vi.mocked(punchoutGatewayService.sendCart).mock.calls[0]?.[1].lines;
+    expect(lines?.map(({ sku, classification }) => ({ sku, classification }))).toEqual([
+      { sku: 'SKU-1', classification: undefined },
+      { sku: 'handling-fee', classification: undefined },
+    ]);
   });
 
   test('it should describe the lines with what the cart holds in its fixed places', async () => {
@@ -793,7 +785,6 @@ describe('PunchoutService.transferCart', () => {
         lines: [
           expect.objectContaining({
             classification: '24101600',
-            classificationScheme: 'UNSPSC',
             leadTimeDays: 4,
           }),
         ],

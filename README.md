@@ -92,14 +92,14 @@ The connector looks for the commercetools customer whose id or key is the buyer'
 
 The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the connector the cart id, and the connector reads the cart, builds the return cart from it, sends it to TradeCentric and answers the URL to redirect the browser to.
 
-The connector reads what it needs to describe each line from the cart, and the merchant only sends the cart id. Product data that commercetools does not hold by default lives in variant attributes, so the merchant adds them to the product type and fills them in on the products it sells through PunchOut. A line without a value gets the default, so the transfer never fails for a missing attribute.
+The connector reads what it needs to describe each line from the cart, and the merchant only sends the cart id. Product data that commercetools does not hold by default lives in variant attributes, so the merchant adds them to the product type and fills them in on the products it sells through PunchOut. A line without a unit of measure is sent with `EA`. A line without a classification or a scheme still carries both fields, with `null` as their value, and the other values a line does not have are left out. A missing attribute never makes the transfer fail.
 
 | Sent to TradeCentric | Read from the cart | Default | Merchant can override |
 |---|---|---|---|
 | `items[].description` | The line's `name`, in the line's locale | The SKU, when the name has no value in any locale | `product.description` |
 | `items[].uom` | Variant attribute `unitOfMeasure` | `EA` | `product.unitOfMeasure` |
-| `items[].classification` | Variant attribute `classification` | `unknown` | `product.classification` |
-| `items[].classdomain` | Variant attribute `classificationScheme` | `UNSPSC` when the line has a classification, otherwise left out | `product.classificationScheme` |
+| `items[].classification` | Variant attribute `classification` | Sent as `null` | `product.classification` |
+| `items[].classdomain` | Variant attribute `classificationScheme` | Sent as `null` | `product.classificationScheme` |
 | `items[].data.manufacturer` | Variant attribute `manufacturerName` | Left out | `product.manufacturerName` |
 | `items[].data.manufacturer_id` | Variant attribute `manufacturerPartNumber` | Left out | `product.manufacturerPartNumber` |
 | `items[].data.lead_time` | Custom field `leadTimeDays` of the line item | Left out | `leadTimeDays` |

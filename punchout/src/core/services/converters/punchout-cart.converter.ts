@@ -99,7 +99,7 @@ const convertLineItem = (
     description: getDescription(lineItem.name, sku, locale, lineDraft),
     language: locale,
     unitOfMeasure: getUnitOfMeasureFromLineItem(lineItem, locale, lineDraft),
-    classification: getClassificationFromLineItem(lineItem, locale, lineDraft) ?? DEFAULT_CLASSIFICATION,
+    classification: getClassificationFromLineItem(lineItem, locale, lineDraft),
     classificationScheme: getClassificationSchemeFromLineItem(lineItem, locale, lineDraft),
     manufacturerName: getManufacturerNameFromLineItem(lineItem, locale, lineDraft),
     manufacturerPartNumber: getManufacturerPartNumberFromLineItem(lineItem, locale, lineDraft),
@@ -126,7 +126,7 @@ const convertCustomLineItem = (
     description: getDescription(customLineItem.name, customLineItem.slug, locale, lineDraft),
     language: locale,
     unitOfMeasure: getUnitOfMeasureFromCustomLineItem(customLineItem, locale, lineDraft),
-    classification: getClassificationFromCustomLineItem(customLineItem, locale, lineDraft) ?? DEFAULT_CLASSIFICATION,
+    classification: getClassificationFromCustomLineItem(customLineItem, locale, lineDraft),
     classificationScheme: getClassificationSchemeFromCustomLineItem(customLineItem, locale, lineDraft),
     manufacturerName: getManufacturerNameFromCustomLineItem(customLineItem, locale, lineDraft),
     manufacturerPartNumber: getManufacturerPartNumberFromCustomLineItem(customLineItem, locale, lineDraft),
@@ -166,14 +166,13 @@ const getUnitOfMeasureFromLineItem = (
 };
 
 /**
- * The classification of a line item: the draft's, else the attribute `classification` of its variant. Undefined when
- * it has none.
+ * The classification of a line item: the draft's, else the attribute `classification` of its variant, else the default.
  */
 const getClassificationFromLineItem = (
   lineItem: LineItem,
   locale: string,
   lineDraft: PunchoutCartLineDraft | undefined,
-): string | undefined => {
+): string => {
   const draftValue = lineDraft?.product?.classification;
   if (draftValue !== undefined) {
     return draftValue;
@@ -184,7 +183,7 @@ const getClassificationFromLineItem = (
     return attributeValue;
   }
 
-  return undefined;
+  return DEFAULT_CLASSIFICATION;
 };
 
 /**
@@ -206,7 +205,7 @@ const getClassificationSchemeFromLineItem = (
     return attributeValue;
   }
 
-  const hasClassification = getClassificationFromLineItem(lineItem, locale, lineDraft) !== undefined;
+  const hasClassification = getClassificationFromLineItem(lineItem, locale, lineDraft) !== DEFAULT_CLASSIFICATION;
   if (hasClassification) {
     return DEFAULT_CLASSIFICATION_SCHEME;
   }
@@ -297,14 +296,13 @@ const getUnitOfMeasureFromCustomLineItem = (
 };
 
 /**
- * The classification of a custom line item: the draft's, else its custom field `classification`. Undefined when it
- * has none.
+ * The classification of a custom line item: the draft's, else its custom field `classification`, else the default.
  */
 const getClassificationFromCustomLineItem = (
   customLineItem: CustomLineItem,
   locale: string,
   lineDraft: PunchoutCartLineDraft | undefined,
-): string | undefined => {
+): string => {
   const draftValue = lineDraft?.product?.classification;
   if (draftValue !== undefined) {
     return draftValue;
@@ -315,7 +313,7 @@ const getClassificationFromCustomLineItem = (
     return customFieldValue;
   }
 
-  return undefined;
+  return DEFAULT_CLASSIFICATION;
 };
 
 /**
@@ -337,7 +335,8 @@ const getClassificationSchemeFromCustomLineItem = (
     return customFieldValue;
   }
 
-  const hasClassification = getClassificationFromCustomLineItem(customLineItem, locale, lineDraft) !== undefined;
+  const hasClassification =
+    getClassificationFromCustomLineItem(customLineItem, locale, lineDraft) !== DEFAULT_CLASSIFICATION;
   if (hasClassification) {
     return DEFAULT_CLASSIFICATION_SCHEME;
   }

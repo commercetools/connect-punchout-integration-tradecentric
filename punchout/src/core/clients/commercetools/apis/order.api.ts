@@ -1,7 +1,6 @@
 import type { Order } from '@commercetools/platform-sdk';
 import type { VersionedCart } from '@core/clients/commercetools/apis/cart.api.js';
 import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
-import { quotePredicateText } from '@core/clients/commercetools/apis/query-predicate.js';
 
 /**
  * The orders of the project, as the connector reads and creates them.
@@ -31,9 +30,9 @@ export class DefaultOrderApi extends CommercetoolsBaseApi implements OrderApi {
    */
   async findByPurchaseOrderNumber(purchaseOrderNumber: string): Promise<Order | undefined> {
     const page = await this.executeRequest(
-      this.dependencies.root
+      this.root
         .orders()
-        .get({ queryArgs: { where: `purchaseOrderNumber=${quotePredicateText(purchaseOrderNumber)}`, limit: 1 } }),
+        .get({ queryArgs: { where: `purchaseOrderNumber=${this.quotePredicateText(purchaseOrderNumber)}`, limit: 1 } }),
     );
 
     return page.results[0];
@@ -44,7 +43,7 @@ export class DefaultOrderApi extends CommercetoolsBaseApi implements OrderApi {
    */
   async createFromCart(cart: VersionedCart, orderNumber?: string): Promise<Order> {
     return this.executeRequest(
-      this.dependencies.root.orders().post({
+      this.root.orders().post({
         body: {
           cart: { typeId: 'cart', id: cart.id },
           version: cart.version,

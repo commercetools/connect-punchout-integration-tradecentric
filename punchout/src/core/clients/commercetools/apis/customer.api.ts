@@ -1,6 +1,5 @@
 import type { Customer } from '@commercetools/platform-sdk';
 import { CommercetoolsBaseApi } from '@core/clients/commercetools/apis/commercetools-base.api.js';
-import { quotePredicateText } from '@core/clients/commercetools/apis/query-predicate.js';
 
 /**
  * The shape of a commercetools id.
@@ -35,9 +34,9 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
    * predicate.
    */
   async findByIdOrKey(idOrKey: string): Promise<Customer | undefined> {
-    const quoted = quotePredicateText(idOrKey);
+    const quoted = this.quotePredicateText(idOrKey);
     const where = UUID.test(idOrKey) ? `id=${quoted} or key=${quoted}` : `key=${quoted}`;
-    const page = await this.executeRequest(this.dependencies.root.customers().get({ queryArgs: { where, limit: 1 } }));
+    const page = await this.executeRequest(this.root.customers().get({ queryArgs: { where, limit: 1 } }));
 
     const customer = page.results[0];
 
@@ -49,9 +48,9 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
    */
   async findByEmail(email: string): Promise<Customer | undefined> {
     const page = await this.executeRequest(
-      this.dependencies.root
+      this.root
         .customers()
-        .get({ queryArgs: { where: `lowercaseEmail=${quotePredicateText(email.toLowerCase())}`, limit: 1 } }),
+        .get({ queryArgs: { where: `lowercaseEmail=${this.quotePredicateText(email.toLowerCase())}`, limit: 1 } }),
     );
 
     const customer = page.results[0];

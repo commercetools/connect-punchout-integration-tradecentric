@@ -70,14 +70,14 @@ export class DefaultCartApi extends CommercetoolsBaseApi implements CartApi {
    * Reads a cart by id.
    */
   async get(id: string): Promise<Cart> {
-    return this.executeRequest(this.dependencies.root.carts().withId({ ID: id }).get(), { resource: 'cart', id });
+    return this.executeRequest(this.root.carts().withId({ ID: id }).get(), { resource: 'cart', id });
   }
 
   /**
    * Posts the draft to the carts endpoint.
    */
   async create(draft: CartDraft): Promise<Cart> {
-    return this.executeRequest(this.dependencies.root.carts().post({ body: draft }));
+    return this.executeRequest(this.root.carts().post({ body: draft }));
   }
 
   /**
@@ -103,7 +103,7 @@ export class DefaultCartApi extends CommercetoolsBaseApi implements CartApi {
    */
   async delete(cart: VersionedCart): Promise<void> {
     await this.executeRequest(
-      this.dependencies.root
+      this.root
         .carts()
         .withId({ ID: cart.id })
         .delete({ queryArgs: { version: cart.version } }),
@@ -115,7 +115,7 @@ export class DefaultCartApi extends CommercetoolsBaseApi implements CartApi {
    */
   private async postActions(cart: VersionedCart, actions: CartUpdateAction[]): Promise<Cart> {
     return this.executeRequest(
-      this.dependencies.root
+      this.root
         .carts()
         .withId({ ID: cart.id })
         .post({ body: { version: cart.version, actions } }),

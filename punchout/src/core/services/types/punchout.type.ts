@@ -264,7 +264,7 @@ export type PurchaseOrderIssue = {
 /**
  * The text attributes of a purchase order that the configuration can copy to a custom field of the cart and the order.
  */
-export const PURCHASE_ORDER_FIELD_SOURCES = ['externalId', 'poNumber', 'externalSessionId', 'cartId'] as const;
+export const PURCHASE_ORDER_FIELD_SOURCES = ['externalId', 'externalSessionId'] as const;
 
 export type PurchaseOrderFieldSource = (typeof PURCHASE_ORDER_FIELD_SOURCES)[number];
 

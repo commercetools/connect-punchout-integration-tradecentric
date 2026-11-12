@@ -153,12 +153,15 @@ describe('loadCoreConfig', () => {
     // Act
     const config = testConfig({
       ORDER_CUSTOM_TYPE_KEY: 'tradecentric-order',
-      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid, poNumber:buyerpo',
+      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid, externalSessionId:tradecentricsessionid',
     });
 
     // Assert
     expect(config.orderCustomTypeKey).toBe('tradecentric-order');
-    expect(config.orderCustomFields).toEqual({ externalId: 'tradecentricorderid', poNumber: 'buyerpo' });
+    expect(config.orderCustomFields).toEqual({
+      externalId: 'tradecentricorderid',
+      externalSessionId: 'tradecentricsessionid',
+    });
   });
 
   test.each([

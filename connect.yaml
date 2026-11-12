@@ -32,7 +32,7 @@ deployAs:
           required: false
           default: tradecentric-order
         - key: ORDER_CUSTOM_FIELDS
-          description: Optional. Purchase order attributes to copy to a String custom field of the cart and the order, as attribute:field pairs separated by commas. The attributes are externalId, poNumber, externalSessionId and cartId. Empty copies nothing
+          description: Optional. Purchase order attributes to copy to a String custom field of the cart and the order, as attribute:field pairs separated by commas. The attributes are externalId and externalSessionId. Empty copies nothing
           required: false
           default: externalId:tradecentricorderid
         - key: PURCHASE_ORDER_MAX_CART_AGE_DAYS

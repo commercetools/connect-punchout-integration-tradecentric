@@ -344,18 +344,18 @@ describe('convertCustomLineItemMoneyAction', () => {
 describe('convertPurchaseOrderCustomFields', () => {
   test('it should copy each attribute the mapping names to its field of the type', () => {
     // Arrange
-    const order = aCorePurchaseOrder({ externalId: '1001', poNumber: 'PO-9' });
+    const order = aCorePurchaseOrder({ externalId: '1001', externalSessionId: 'sess-9' });
 
     // Act
     const custom = convertPurchaseOrderCustomFields(order, 'order-type', {
       externalId: 'tradecentricorderid',
-      poNumber: 'buyerpo',
+      externalSessionId: 'tradecentricsessionid',
     });
 
     // Assert
     expect(custom).toEqual({
       type: { typeId: 'type', key: 'order-type' },
-      fields: { tradecentricorderid: '1001', buyerpo: 'PO-9' },
+      fields: { tradecentricorderid: '1001', tradecentricsessionid: 'sess-9' },
     });
   });
 

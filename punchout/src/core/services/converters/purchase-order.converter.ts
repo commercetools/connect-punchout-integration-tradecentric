@@ -50,6 +50,7 @@ export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart
       customLineItem ? [convertCustomLineItemDraft(line, customLineItem)] : [],
     ),
     purchaseOrderNumber: order.poNumber,
+    custom: order.custom,
     origin: 'Merchant',
   };
 };

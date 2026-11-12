@@ -1,4 +1,4 @@
-import type { Money } from '@commercetools/platform-sdk';
+import type { CustomFieldsDraft, Money } from '@commercetools/platform-sdk';
 
 /**
  * The PunchOut vocabulary core speaks, independent of any PunchOut gateway. A gateway maps its own payloads to and
@@ -277,6 +277,11 @@ export type PurchaseOrder = {
   externalSessionId?: string;
   type: 'new' | 'update' | 'delete';
   poNumber: string;
+  /**
+   * The custom fields the gateway wants on the cart built from the purchase order, which commercetools copies to the
+   * order. A gateway uses them to keep what it needs later, such as its own id of the delivery.
+   */
+  custom?: CustomFieldsDraft;
   amount: Money;
   shipping?: Money;
   tax?: Money;

@@ -7,12 +7,13 @@ describe('convertPurchaseOrder', () => {
     const request = aPurchaseOrder();
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order).toEqual({
       externalId: '12345678',
       poNumber: 'PO-123',
+      custom: { type: { typeId: 'type', key: 'tradecentric-order' }, fields: { tradecentricorderid: '12345678' } },
       type: 'new',
       cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
       externalSessionId: 'abcde12345fghij',
@@ -64,7 +65,7 @@ describe('convertPurchaseOrder', () => {
     ] as typeof request.items;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.externalSessionId).toBe('first-session');
@@ -77,7 +78,7 @@ describe('convertPurchaseOrder', () => {
     request.items = request.items.map((item) => ({ ...item, session_key: undefined })) as typeof request.items;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.externalSessionId).toBeUndefined();
@@ -94,7 +95,7 @@ describe('convertPurchaseOrder', () => {
     ] as typeof request.items;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.cartId).toBe('a1b2c3d4-e5f6-4711-8899-aabbccddeeff');
@@ -108,7 +109,7 @@ describe('convertPurchaseOrder', () => {
     request.items = [{ ...item, extra_data: extraData }] as typeof request.items;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.lineItems[0]?.requestedDeliveryDate).toBe('2022-12-25');
@@ -120,7 +121,7 @@ describe('convertPurchaseOrder', () => {
     const request = aPurchaseOrder();
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.lineItems[0]?.additionalData).toBeUndefined();
@@ -138,7 +139,7 @@ describe('convertPurchaseOrder', () => {
     ] as typeof request.items;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.cartId).toBe('a1b2c3d4-e5f6-4711-8899-aabbccddeeff');
@@ -159,7 +160,7 @@ describe('convertPurchaseOrder', () => {
     request.items = request.items.map((item) => ({ ...item, supplier_aux_id: supplierAuxId }));
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.cartId).toBeUndefined();
@@ -172,7 +173,7 @@ describe('convertPurchaseOrder', () => {
     request.items = request.items.map((item) => ({ ...item, supplier_aux_id: 'merchant-line-7' }));
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.cartId).toBeUndefined();
@@ -189,7 +190,7 @@ describe('convertPurchaseOrder', () => {
     request.items = request.items.map((item) => ({ ...item, currency: 'JPY', unitprice: 466 }));
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.amount).toEqual({ centAmount: 1400, currencyCode: 'JPY' });
@@ -204,7 +205,7 @@ describe('convertPurchaseOrder', () => {
     request.details.tax = undefined;
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(order.shipping).toBeUndefined();
@@ -216,7 +217,7 @@ describe('convertPurchaseOrder', () => {
     const request = aPurchaseOrder();
 
     // Act
-    const order = convertPurchaseOrder(request);
+    const order = convertPurchaseOrder(request, 'tradecentric-order');
 
     // Assert
     expect(JSON.stringify(order)).not.toContain('abracadabra');

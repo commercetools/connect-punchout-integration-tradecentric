@@ -41,4 +41,28 @@ describe('loadTradeCentricConfig', () => {
     // Assert
     expect(act).toThrow(/TRADECENTRIC_API_URL/);
   });
+
+  test('it should leave the order type key out by default', () => {
+    // Act
+    const config = configFor({});
+
+    // Assert
+    expect(config.orderTypeKey).toBeUndefined();
+  });
+
+  test('it should take the order type key TRADECENTRIC_ORDER_TYPE_KEY names', () => {
+    // Act
+    const config = configFor({ TRADECENTRIC_ORDER_TYPE_KEY: 'my-order-type' });
+
+    // Assert
+    expect(config.orderTypeKey).toBe('my-order-type');
+  });
+
+  test('it should refuse an order type key with characters a key cannot have', () => {
+    // Act
+    const act = () => configFor({ TRADECENTRIC_ORDER_TYPE_KEY: 'my order type' });
+
+    // Assert
+    expect(act).toThrow(/TRADECENTRIC_ORDER_TYPE_KEY/);
+  });
 });

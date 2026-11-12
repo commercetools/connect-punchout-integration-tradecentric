@@ -68,6 +68,18 @@ describe('convertPurchaseOrderCartDraft', () => {
     });
   });
 
+  test("it should give the cart the purchase order's custom fields", () => {
+    // Arrange
+    const custom = { type: { typeId: 'type' as const, key: 'order-type' }, fields: { reference: '1001' } };
+    const order = aCorePurchaseOrder({ custom });
+
+    // Act
+    const draft = convertPurchaseOrderCartDraft(order, originalCart);
+
+    // Assert
+    expect(draft.custom).toEqual(custom);
+  });
+
   test("it should ship to and bill the purchase order's addresses", () => {
     // Arrange
     const order = aCorePurchaseOrder({

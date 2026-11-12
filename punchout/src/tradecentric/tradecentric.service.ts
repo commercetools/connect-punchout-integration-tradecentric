@@ -21,6 +21,11 @@ export type TradeCentricServiceOpts = {
 
   merchantErrorUrl: string;
 
+  /**
+   * The key of the custom type whose field keeps the TradeCentric order id on carts and orders.
+   */
+  orderTypeKey: string;
+
   punchoutService: () => PunchoutService;
 };
 
@@ -31,14 +36,16 @@ export type TradeCentricServiceOpts = {
 export class TradeCentricService implements PunchoutGatewayService {
   private readonly tradeCentricClient: TradeCentricClient;
   private readonly merchantErrorUrl: string;
+  private readonly orderTypeKey: string;
   private readonly punchoutService: () => PunchoutService;
 
   /**
-   * @param opts the TradeCentric client, the merchant's error page and core's PunchOut service.
+   * @param opts the TradeCentric client, the merchant's error page, the order custom type key and core's PunchOut service.
    */
   constructor(opts: TradeCentricServiceOpts) {
     this.tradeCentricClient = opts.tradeCentricClient;
     this.merchantErrorUrl = opts.merchantErrorUrl;
+    this.orderTypeKey = opts.orderTypeKey;
     this.punchoutService = opts.punchoutService;
   }
 
@@ -75,7 +82,7 @@ export class TradeCentricService implements PunchoutGatewayService {
    * @throws CommercetoolsApiError when commercetools answers an error, which the route answers with commercetools' status.
    */
   async createPurchaseOrder(request: TradeCentricPurchaseOrderDraft): Promise<TradeCentricPurchaseOrderDto> {
-    const purchaseOrder = convertPurchaseOrder(request);
+    const purchaseOrder = convertPurchaseOrder(request, this.orderTypeKey);
 
     const { orderId } = await this.punchoutService().createPurchaseOrder(purchaseOrder);
 

@@ -200,6 +200,7 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
 | `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
+| `TRADECENTRIC_ORDER_TYPE_KEY` | | Optional. The key of an existing custom type for orders. The post-deploy script adds the field `tradecentricorderid` to it when it lacks it, and the type must include `order` in its resource type ids. Without it, the post-deploy script creates the type `tradecentric-order`. Carts and orders keep TradeCentric's order id in that field, which the invoices, advance shipment notices and acknowledgments of the purchase order must carry |
 | `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
@@ -292,7 +293,7 @@ Your own code goes outside `core`:
 
 - `src/app.ts` creates the instances.
 - `src/server.ts` registers extra routes.
-- `src/connectors/post-deploy.ts` holds any setup in the project.
+- `src/connectors/post-deploy.ts` holds any setup in the project. It creates the custom type with the TradeCentric order id, or adds the field to the type `TRADECENTRIC_ORDER_TYPE_KEY` names.
 
 ### Adding another PunchOut gateway
 

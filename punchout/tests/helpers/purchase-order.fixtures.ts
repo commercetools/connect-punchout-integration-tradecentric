@@ -9,12 +9,12 @@ export const ORIGINAL_CART_ID = 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff';
 /**
  * A purchase order line for the first line of the transferred cart.
  */
-export const aPurchaseOrderLine = ({ product, ...overrides }: Partial<PurchaseOrderLine> = {}): PurchaseOrderLine => ({
+export const aPurchaseOrderLine = (overrides: Partial<PurchaseOrderLine> = {}): PurchaseOrderLine => ({
   externalLineNumber: '1',
   quantity: 1,
   lineItemId: 'li-1',
   unitPrice: usd(10000),
-  product: { sku: 'SKU-1', description: 'Crane hook', unitOfMeasure: 'EA', ...product },
+  sku: 'SKU-1',
   ...overrides,
 });
 

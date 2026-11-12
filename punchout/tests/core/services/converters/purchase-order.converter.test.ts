@@ -37,12 +37,12 @@ describe('convertPurchaseOrderCartDraft', () => {
         aPurchaseOrderLine({
           lineItemId: 'li-1',
           quantity: 2,
-          product: { sku: 'SKU-1' },
+          sku: 'SKU-1',
         }),
         aPurchaseOrderLine({
           lineItemId: 'li-2',
           quantity: 5,
-          product: { sku: 'SKU-2' },
+          sku: 'SKU-2',
         }),
       ],
     });
@@ -204,9 +204,9 @@ describe('convertPurchaseOrderCartDraft', () => {
       lineItems: [
         aPurchaseOrderLine({
           lineItemId: undefined,
-          product: { sku: 'SKU-9' },
+          sku: 'SKU-9',
         }),
-        aPurchaseOrderLine({ lineItemId: 'li-404', product: { sku: 'SKU-8' } }),
+        aPurchaseOrderLine({ lineItemId: 'li-404', sku: 'SKU-8' }),
       ],
     });
 
@@ -240,7 +240,7 @@ describe('convertPurchaseOrderCartDraft', () => {
           lineItemId: 'cli-1',
           quantity: 3,
           unitPrice: usd(1200),
-          product: { sku: 'handling-fee' },
+          sku: 'handling-fee',
         }),
       ],
     });
@@ -273,7 +273,7 @@ describe('convertPurchaseOrderCartDraft', () => {
         aPurchaseOrderLine({
           lineItemId: 'cli-1',
           unitPrice: undefined,
-          product: { sku: 'handling-fee' },
+          sku: 'handling-fee',
         }),
       ],
     });

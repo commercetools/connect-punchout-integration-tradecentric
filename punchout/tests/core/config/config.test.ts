@@ -1,4 +1,5 @@
 import { loadCoreConfig } from '@core/config/config.js';
+import { PurchaseOrderIssueCode } from '@core/services/types/punchout.type.js';
 import { testConfig, testEnvironment } from '@tests/helpers/config.helper.js';
 
 describe('loadCoreConfig', () => {
@@ -137,6 +138,43 @@ describe('loadCoreConfig', () => {
 
     // Assert
     expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
+  });
+
+  test('it should accept what does not stop the order by default, and refuse an added line and a missing address', () => {
+    // Act
+    const config = testConfig();
+
+    // Assert
+    expect(config.purchaseOrderAcceptedIssues).toEqual([
+      PurchaseOrderIssueCode.LineItemPriceMismatch,
+      PurchaseOrderIssueCode.LineItemQuantityMismatch,
+      PurchaseOrderIssueCode.LineItemRemoved,
+      PurchaseOrderIssueCode.MissingShippingMethod,
+    ]);
+  });
+
+  test('it should take the issues PURCHASE_ORDER_ACCEPTED_ISSUES lists, instead of the default', () => {
+    // Act
+    const config = testConfig({ PURCHASE_ORDER_ACCEPTED_ISSUES: 'lineItemAdded, missingShippingAddress' });
+
+    // Assert
+    expect(config.purchaseOrderAcceptedIssues).toEqual([
+      PurchaseOrderIssueCode.LineItemAdded,
+      PurchaseOrderIssueCode.MissingShippingAddress,
+    ]);
+  });
+
+  test.each([
+    ['an unknown issue', 'quantityMismatch'],
+    ['a name from before the rename', 'priceMismatch'],
+    ['an empty item', 'lineItemAdded,,lineItemRemoved'],
+    ['a trailing comma', 'lineItemAdded,'],
+  ])('it should refuse PURCHASE_ORDER_ACCEPTED_ISSUES with %s', (_case, value) => {
+    // Act
+    const act = () => testConfig({ PURCHASE_ORDER_ACCEPTED_ISSUES: value });
+
+    // Assert
+    expect(act).toThrow(/PURCHASE_ORDER_ACCEPTED_ISSUES/);
   });
 
   test('it should name the configuration after what it is, not after its environment variable', () => {

@@ -1,11 +1,6 @@
 import type { Money } from '@commercetools/platform-sdk';
 import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
-import type {
-  Address,
-  PurchaseOrder,
-  PurchaseOrderCharge,
-  PurchaseOrderLine,
-} from '@core/services/types/punchout.type.js';
+import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
 import type { AddressDto, TradeCentricPurchaseOrderDraft } from '@tradecentric/dtos/purchase-order.dto.js';
 
 type TradeCentricPurchaseOrderItem = TradeCentricPurchaseOrderDraft['items'][number];
@@ -42,6 +37,7 @@ export const convertPurchaseOrder = (draft: TradeCentricPurchaseOrderDraft): Pur
     poNumber: header.po_order_id,
     type: header.po_order_type,
     cartId: getCartId(draft),
+    externalSessionId: getExternalSessionId(draft),
     amount: convertMoney(details.total, currency),
     shipping: getShipping(draft),
     tax: getTax(draft),
@@ -52,25 +48,35 @@ export const convertPurchaseOrder = (draft: TradeCentricPurchaseOrderDraft): Pur
 };
 
 /**
- * The cart the purchase order comes from, which the `supplier_aux_id` of its first line carries. Undefined when that
- * line has none, or one the connector did not send.
+ * The cart the purchase order comes from, which the `supplier_aux_id` of its first line that has one the connector sent
+ * carries. Undefined when no line has it. A line the buyer's company added has none, so the first line is not always
+ * the one.
  */
 const getCartId = (draft: TradeCentricPurchaseOrderDraft): string | undefined =>
-  convertSupplierAuxIdToCartLine(draft.items[0]?.supplier_aux_id)?.cartId;
+  draft.items
+    .map((item) => convertSupplierAuxIdToCartLine(item.supplier_aux_id)?.cartId)
+    .find((cartId) => cartId !== undefined);
+
+/**
+ * The session the purchase order comes from, which the `session_key` of its first line that has one carries. A purchase
+ * order comes from one session, so the lines agree. Undefined when no line has it.
+ */
+const getExternalSessionId = (draft: TradeCentricPurchaseOrderDraft): string | undefined =>
+  draft.items.find((item) => item.session_key !== undefined)?.session_key;
 
 /**
  * The shipping of the purchase order, or undefined when TradeCentric sends none.
  *
  * @throws ErrorInvalidInput when the currency is not a currency code.
  */
-const getShipping = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrderCharge | undefined => {
+const getShipping = (draft: TradeCentricPurchaseOrderDraft): Money | undefined => {
   const { shipping, currency } = draft.details;
 
   if (shipping === undefined) {
     return undefined;
   }
 
-  return { price: convertMoney(shipping, currency) };
+  return convertMoney(shipping, currency);
 };
 
 /**
@@ -78,14 +84,24 @@ const getShipping = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrderCharge
  *
  * @throws ErrorInvalidInput when the currency is not a currency code.
  */
-const getTax = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrderCharge | undefined => {
+const getTax = (draft: TradeCentricPurchaseOrderDraft): Money | undefined => {
   const { tax, currency } = draft.details;
 
   if (tax === undefined) {
     return undefined;
   }
 
-  return { price: convertMoney(tax, currency) };
+  return convertMoney(tax, currency);
+};
+
+/**
+ * What the `extra_data` of a line carries besides the requested delivery date, kept as it arrived. Undefined when it
+ * carries nothing else.
+ */
+const getLineAdditionalData = (item: TradeCentricPurchaseOrderItem): Record<string, unknown> | undefined => {
+  const { requested_delivery_date: _requestedDeliveryDate, ...additionalData } = item.extra_data ?? {};
+
+  return Object.keys(additionalData).length > 0 ? additionalData : undefined;
 };
 
 /**
@@ -95,12 +111,12 @@ const getTax = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrderCharge | un
 const convertPurchaseOrderLine = (item: TradeCentricPurchaseOrderItem, orderCurrency: string): PurchaseOrderLine => ({
   lineItemId: convertSupplierAuxIdToCartLine(item.supplier_aux_id)?.cartLineId,
   externalLineNumber: item.line_number,
+  sku: item.supplier_id,
   quantity: item.quantity,
   unitPrice: item.unitprice === undefined ? undefined : convertMoney(item.unitprice, item.currency ?? orderCurrency),
-  externalSessionId: item.session_key,
   requestedDeliveryDate: item.extra_data?.requested_delivery_date,
   comments: item.comments,
-  product: { sku: item.supplier_id, description: item.description, unitOfMeasure: item.uom },
+  additionalData: getLineAdditionalData(item),
 });
 
 /**

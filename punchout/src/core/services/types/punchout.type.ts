@@ -119,6 +119,17 @@ export type PunchoutSessionResult = {
 };
 
 /**
+ * What the connector sends to the order hook of the merchant: the carts by id, the issues it detected and the purchase
+ * order.
+ */
+export type OrderHookRequest = {
+  originalCartId: string;
+  cartId: string;
+  issues: PurchaseOrderIssue[];
+  purchaseOrder: PurchaseOrder;
+};
+
+/**
  * The order a purchase order became: its order number, or its id when it has none.
  */
 export type PurchaseOrderResult = {
@@ -181,17 +192,9 @@ export type PunchoutCart = {
   lines: PunchoutCartLine[];
 };
 
-/**
- * What the e-procurement system says about the product of one purchase order line.
- */
-export type PurchaseOrderProduct = {
-  sku: string;
-  description?: string;
-  unitOfMeasure?: string;
-};
-
 export type PurchaseOrderLine = {
   externalLineNumber: string;
+  sku: string;
   quantity: number;
   /**
    * The id of the transferred cart line this line comes from, when the e-procurement system kept it. A line the
@@ -202,17 +205,60 @@ export type PurchaseOrderLine = {
    * The net price of one unit.
    */
   unitPrice?: Money;
-  externalSessionId?: string;
   requestedDeliveryDate?: string;
   comments?: string;
-  product: PurchaseOrderProduct;
+  /**
+   * Anything else the gateway sent for this line, kept as it arrived. Undefined when it sent nothing else.
+   */
+  additionalData?: Record<string, unknown>;
 };
 
 /**
- * What the purchase order charges for its shipping or its tax.
+ * What the connector can find wrong with a purchase order, or with the cart it builds from it.
  */
-export type PurchaseOrderCharge = {
-  price: Money;
+export enum PurchaseOrderIssueCode {
+  /**
+   * The purchase order gives a unit price that is not the one commercetools gives the line.
+   */
+  LineItemPriceMismatch = 'lineItemPriceMismatch',
+  /**
+   * The purchase order keeps a line of the original cart with another quantity.
+   */
+  LineItemQuantityMismatch = 'lineItemQuantityMismatch',
+  /**
+   * The purchase order has no line for a line of the original cart.
+   */
+  LineItemRemoved = 'lineItemRemoved',
+  /**
+   * The purchase order has a line that is no line of the original cart, because it carries no cart line id or one the
+   * cart does not have.
+   */
+  LineItemAdded = 'lineItemAdded',
+  /**
+   * Neither the purchase order nor the original cart has a shipping address, so commercetools cannot tax the cart.
+   */
+  MissingShippingAddress = 'missingShippingAddress',
+  /**
+   * The original cart has no shipping method. The order can still be created.
+   */
+  MissingShippingMethod = 'missingShippingMethod',
+}
+
+/**
+ * One issue the connector found with a purchase order.
+ */
+export type PurchaseOrderIssue = {
+  code: PurchaseOrderIssueCode;
+  /**
+   * The ids of the lines of the original cart the issue is about, for a price mismatch, a quantity mismatch and a
+   * removed line.
+   */
+  lineItemIds?: string[];
+  /**
+   * The line numbers of the purchase order lines the issue is about, for an added line, which has no line of the
+   * original cart.
+   */
+  externalLineNumbers?: string[];
 };
 
 /**
@@ -223,15 +269,17 @@ export type PurchaseOrder = {
    * The gateway's id of this delivery; the same on every retry.
    */
   externalId: string;
-  poNumber: string;
-  type: 'new' | 'update' | 'delete';
-  /**
-   * The id of the transferred cart the lines come from, when the gateway kept the id of the cart line of any of them.
-   */
   cartId?: string;
+  /**
+   * The gateway's own reference for the punchout session the purchase order comes from, the `externalSessionId` of
+   * that session. Undefined when no line carries it.
+   */
+  externalSessionId?: string;
+  type: 'new' | 'update' | 'delete';
+  poNumber: string;
   amount: Money;
-  shipping?: PurchaseOrderCharge;
-  tax?: PurchaseOrderCharge;
+  shipping?: Money;
+  tax?: Money;
   shippingAddress?: Address;
   billingAddress?: Address;
   lineItems: PurchaseOrderLine[];

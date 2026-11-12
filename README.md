@@ -116,9 +116,49 @@ Every line carries a supplier auxiliary id built from the cart id and the id of 
 
 ### 3. Purchase order
 
-The goal is to turn the approved purchase order into an order. It arrives hours or days later, server to server, with nobody on the site, and it does not always match the transferred cart, because the buyer's company can change quantities, remove lines or merge carts before approving.
+The goal is to turn the approved purchase order into an order. It arrives hours or days after the cart was transferred, with nobody on the site, and it does not always match that cart, because the buyer's company can change it before approving. What the buyer's company approved wins over the original cart.
 
-The connector finds the cart the purchase order comes from, checks it, and builds a new cart from the purchase order, because what the buyer's company approved wins over the original cart. The [order hook](docs/openapi.yaml) is where the merchant's own rules take over: it validates the purchase order, adjusts the cart and creates the order. Without a hook, the connector creates the order from the new cart. TradeCentric can deliver the same purchase order again, and the connector answers the order the first delivery created.
+When a purchase order arrives, the connector:
+
+- Answers the order it already created for this purchase order, if there is one, and does nothing else. TradeCentric can send the same purchase order more than once.
+- Finds the cart the purchase order comes from. Without it, the purchase order is refused.
+- Builds a new cart with the lines of the purchase order.
+- Compares the purchase order with the original cart and lists the differences it finds, called issues.
+- Creates the order, or lets the merchant create it with the [order hook](docs/openapi.yaml).
+- Deletes the new cart if anything fails, so the purchase order can be sent again.
+
+The issues the connector looks for:
+
+- `lineItemPriceMismatch`: the buyer's company changed the price of a line.
+- `lineItemQuantityMismatch`: the buyer's company changed the quantity of a line.
+- `lineItemRemoved`: the buyer's company removed a line of the cart.
+- `lineItemAdded`: the buyer's company added a line that was not in the cart. The order prices it with the catalog price of its SKU, not with the price in the purchase order.
+- `missingShippingAddress`: neither the purchase order nor the original cart has a shipping address. Without it, commercetools cannot calculate the taxes.
+- `missingShippingMethod`: the original cart has no shipping method. The order can still be created.
+
+With an order hook:
+
+- The connector sends every purchase order to the hook, together with the list of issues, even when the list is empty.
+- The connector refuses nothing because of an issue. The merchant decides: it can create the order, change the cart first, or refuse the purchase order with a message.
+
+Without an order hook, the connector decides with `PURCHASE_ORDER_ACCEPTED_ISSUES`:
+
+- An issue in the list is accepted, and the order is created anyway.
+- An issue not in the list refuses the purchase order.
+- By default it accepts a changed price, a changed quantity, a removed line and a missing shipping method. It refuses an added line and a missing shipping address.
+- The list replaces the default. To also accept added lines, write the default issues too, plus `lineItemAdded`.
+
+Old offers:
+
+- A changed price is accepted only while the cart is recent: 60 days by default (`PURCHASE_ORDER_MAX_CART_AGE_DAYS`), or the days in the cart's custom field `purchaseOrderMaxAgeDays`.
+- If the cart is older and a price changed, the purchase order is refused, with or without a hook.
+- If the prices are the same, an old cart is accepted.
+
+When the order is not created, TradeCentric receives:
+
+- A `400` with the reason, when the purchase order is refused.
+- A `502`, when the merchant's hook fails, takes too long or cannot be reached. TradeCentric can send the purchase order again.
+- A `500` with "The order could not be created", when the hook answers something that is not an order. The order may exist, so TradeCentric can send the purchase order again, and the connector answers the order if it was created.
 
 ## API reference
 
@@ -160,13 +200,14 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
 | `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
-| `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation the prices of a transferred cart can still be adjusted to those of its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. A purchase order whose prices differ from the cart's is refused once the cart is older |
+| `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
+| `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
 
-Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, and `PURCHASE_ORDER_MAX_CART_AGE_DAYS` must be a whole number of at least 1. The connector refuses to start otherwise and names the variables at fault, never their values.
+Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, `PURCHASE_ORDER_MAX_CART_AGE_DAYS` must be a whole number of at least 1, and `PURCHASE_ORDER_ACCEPTED_ISSUES` can only list the six issues above. The connector refuses to start otherwise and names the variables at fault, never their values.
 
 ## Running locally
 

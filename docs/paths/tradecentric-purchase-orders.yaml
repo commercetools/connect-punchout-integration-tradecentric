@@ -4,33 +4,45 @@ post:
   summary: Deliver a purchase order
   description: |
     TradeCentric calls it when the buyer's company approves a transferred cart, hours or days after the
-    transfer and with nobody on the site. The connector creates the order and answers its number.
+    transfer and with nobody on the site. The connector turns the purchase order into an order and answers its
+    number.
 
-    TradeCentric can deliver the same purchase order again when it retries, so the connector first looks for an
-    order whose `purchaseOrderNumber` is `header.po_order_id`. If it finds one, it answers that order and does
-    nothing else.
+    What the connector does:
 
-    Otherwise the connector:
+    - If it already created an order for this purchase order (`header.po_order_id`), it answers that order and does
+      nothing else. TradeCentric can send the same purchase order again when it retries.
+    - It finds the cart the purchase order comes from, through the `items[].supplier_aux_id` of its lines. It refuses
+      the purchase order when no line has one, or when the cart no longer exists.
+    - It builds a new cart from the lines of the purchase order. What the buyer's company approved wins over the
+      original cart.
+    - It compares the purchase order with the original cart and lists the issues it finds.
+    - It creates the order, or lets the merchant create it with the [order hook](#tag/Hooks/operation/orderHook).
+    - If anything fails before the order exists, it deletes the new cart, so the purchase order can be sent again.
 
-    1. **Finds the original cart.** Every line of a transferred cart carried a supplier auxiliary id, the cart id and
-       the id of the cart line, which comes back as `items[].supplier_aux_id`. The connector reads the cart id from any line that carries one. It refuses the
-       purchase order when no line carries one, when the cart no longer exists, or when any line carries none or one
-       the cart does not have.
-    2. **Builds a new cart from the purchase order**, because what the buyer's company approved wins over the
-       original cart. Every line must carry the supplier auxiliary id of a line of the original cart.
-    3. **Compares the prices.** The net price of every line of the new cart must be the line's
-       `items[].unitprice`. If every line matches, the cart passes.
-    4. **Adjusts the prices when they differ**, as long as the original cart is not old. A cart is old when it was
-       created more than `PURCHASE_ORDER_MAX_CART_AGE_DAYS` ago (60 by default), or more than the days of its
-       custom field `purchaseOrderMaxAgeDays`, a whole number of at least 1. The connector sets the unit price of
-       each line priced differently as an external price. An old cart's purchase order is refused, naming the SKUs
-       whose price differs.
-    5. **Calls the [order hook](#tag/Hooks/operation/orderHook)**, if configured. The hook creates the order and
-       answers it.
-    6. **Creates the order** from the new cart, when there is no hook.
+    The issues:
 
-    If anything fails after the new cart exists and before the order does, the connector deletes the new cart, so a
-    retry starts clean.
+    - `lineItemPriceMismatch`: the price of a line is not the one in the cart.
+    - `lineItemQuantityMismatch`: the quantity of a line is not the one in the cart.
+    - `lineItemRemoved`: a line of the cart is not in the purchase order.
+    - `lineItemAdded`: the purchase order has a line that was not in the cart. It is priced with the catalog price
+      of its SKU, not with `items[].unitprice`.
+    - `missingShippingAddress`: neither the purchase order nor the original cart has a shipping address. Without it,
+      commercetools cannot calculate the taxes.
+    - `missingShippingMethod`: the original cart has no shipping method. The order can still be created.
+
+    What happens with the issues:
+
+    - With an order hook, the hook receives all of them and decides. The connector refuses nothing because of an issue.
+    - Without an order hook, the connector accepts the issues in `PURCHASE_ORDER_ACCEPTED_ISSUES` and refuses the
+      purchase order for any other. By default it accepts a changed price, a changed quantity, a removed line and a
+      missing shipping method, and refuses an added line and a missing shipping address.
+
+    Old offers:
+
+    - A changed price is accepted only while the cart is recent: `PURCHASE_ORDER_MAX_CART_AGE_DAYS` days after its
+      creation (60 by default), or the days of its custom field `purchaseOrderMaxAgeDays`, a whole number of at least 1.
+    - When the cart is older and a price changed, the purchase order is refused, naming the SKUs whose price changed,
+      with or without a hook. With the same prices, an old cart is accepted.
   security:
     - tradeCentricKey: []
   requestBody:
@@ -76,6 +88,15 @@ post:
         The purchase order is refused: no line carries the supplier auxiliary id of a transferred cart, the lines point to
         different carts, a line is not a line of that cart, the prices differ and the original cart is old, the body is not valid, or
         the order hook refused it. The `error` gives the reason.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/tradecentric/purchase-order-error.yaml'
+    '500':
+      description: |
+        The order could not be created: the order hook answered something that is not a commercetools order, so the
+        order may or may not exist. TradeCentric can deliver the purchase order again, and the connector answers the
+        order if it exists.
       content:
         application/json:
           schema:

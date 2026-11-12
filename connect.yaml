@@ -28,9 +28,13 @@ deployAs:
           required: false
           default: https://connect.tradecentric.com
         - key: PURCHASE_ORDER_MAX_CART_AGE_DAYS
-          description: Optional. How many days after its creation the prices of a transferred cart can still be adjusted to those of its purchase order, and refused when they differ after that. 60 by default. The cart's custom field purchaseOrderMaxAgeDays replaces it
+          description: Optional. How many days after a cart is created its purchase order can still change a price. After that, a purchase order with a changed price is refused. 60 by default. The custom field purchaseOrderMaxAgeDays of the cart replaces it for that cart
           required: false
           default: "60"
+        - key: PURCHASE_ORDER_ACCEPTED_ISSUES
+          description: Optional. Differences between a purchase order and its cart that the connector accepts when there is no order hook, separated by commas. Any other difference refuses the purchase order. Options are lineItemPriceMismatch, lineItemQuantityMismatch, lineItemRemoved, lineItemAdded, missingShippingAddress and missingShippingMethod. The list replaces the default. Ignored when there is an order hook, which decides
+          required: false
+          default: lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod
       securedConfiguration:
         - key: MERCHANT_INBOUND_API_KEY
           description: Key the merchant's systems send to call the connector (at least 32 base64url characters)

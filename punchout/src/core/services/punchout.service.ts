@@ -1,12 +1,4 @@
-import type {
-  Cart,
-  CartUpdateAction,
-  Customer,
-  CustomLineItem,
-  LineItem,
-  Money,
-  Order,
-} from '@commercetools/platform-sdk';
+import type { Cart, CartUpdateAction, Customer, Order } from '@commercetools/platform-sdk';
 import type { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import type { Session } from '@core/clients/commercetools/types/session.type.js';
 import { MerchantRefusalError } from '@core/clients/errors/merchant-refusal.error.js';
@@ -14,7 +6,7 @@ import type { MerchantClient } from '@core/clients/merchant.client.js';
 import { getConfig } from '@core/config/config.js';
 import type { PunchoutGatewayService } from '@core/gateway/gateway.service.type.js';
 import {
-  ErrorBadGateway,
+  ErrorGeneral,
   ErrorInvalidInput,
   ErrorInvalidOperation,
   ErrorInvalidPunchoutSession,
@@ -22,18 +14,16 @@ import {
 } from '@core/libs/errors/app.error.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
 import { maskEmail } from '@core/libs/logger/redact.js';
+import { convertOrderHookRequest } from '@core/services/converters/order-hook.converter.js';
 import { convertPunchoutCart } from '@core/services/converters/punchout-cart.converter.js';
 import {
   convertCustomLineItemMoneyAction,
   convertExternalPriceAction,
   convertPurchaseOrderCartDraft,
 } from '@core/services/converters/purchase-order.converter.js';
-import {
-  findOrderLine,
-  findPurchaseOrderLinesOutsideCart,
-  matchLineItemExpectedPrice,
-} from '@core/services/helpers/purchase-order.helper.js';
+import { detectPurchaseOrderIssues, findPriceMismatches } from '@core/services/helpers/purchase-order.helper.js';
 import type {
+  OrderHookRequest,
   PunchoutCartDraft,
   PunchoutCartResult,
   PunchoutCustomerDraft,
@@ -41,6 +31,7 @@ import type {
   PunchoutSessionDraft,
   PunchoutSessionResult,
   PurchaseOrder,
+  PurchaseOrderIssue,
   PurchaseOrderResult,
 } from '@core/services/types/punchout.type.js';
 
@@ -152,15 +143,18 @@ export class PunchoutService {
   /**
    * Turns an approved purchase order into an order and answers its order number, or its id when it has none.
    * A purchase order delivered again answers the order the first delivery created. The purchase order must come from
-   * a transferred cart, and every line of it from a line of that cart. The purchase order wins over that cart: the
-   * connector builds a new cart from its lines and adjusts its prices to the purchase order's, unless the original cart
-   * is older than its days. The order hook, if any, creates the order from the new cart, else the connector does. The
-   * new cart is deleted when the order cannot be created.
+   * a transferred cart. The connector builds a new cart from its lines and detects its issues: a price, a quantity, a
+   * line the purchase order removed or added, and a missing shipping address or method. The order hook, if any,
+   * receives them and creates the order. Without it, the connector refuses the purchase order for any issue the
+   * configuration does not accept. The prices of the new cart become the purchase order's, unless the original cart is
+   * older than its days. The new cart is deleted when the order cannot be created.
    *
-   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, has a line that is
-   * not one of that cart, or comes from a cart older than its days whose prices have changed.
+   * @throws ErrorInvalidOperation when the purchase order does not come from one transferred cart, comes from a cart
+   * older than its days whose prices have changed, or has an issue the connector does not accept without an order
+   * hook.
    * @throws ErrorInvalidInput when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
+   * @throws ErrorGeneral when the order hook answers something that is not a commercetools order.
    * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   async createPurchaseOrder(order: PurchaseOrder): Promise<PurchaseOrderResult> {
@@ -178,7 +172,6 @@ export class PunchoutService {
     }
 
     const originalCart = await this.getOriginalCart(order);
-    this.assertLinesBelongToOriginalCart(order, originalCart);
 
     const cart = await this.commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart));
 
@@ -187,11 +180,29 @@ export class PunchoutService {
       'Purchase order cart created',
     );
     try {
+      const issues = detectPurchaseOrderIssues(order, originalCart, cart);
+
+      if (issues.length > 0) {
+        getLogger().info(
+          { ...logContext, cartId: cart.id, issues: issues.map(({ code }) => code) },
+          'Purchase order issues detected',
+        );
+      }
+
+      const { merchantOrderHookUrl } = getConfig();
+
+      if (!merchantOrderHookUrl) {
+        this.assertIssuesAccepted(issues);
+      }
+
       const adjustedCart = await this.adjustPrices(cart, originalCart, order);
 
-      const hookOrder = await this.callOrderHook(originalCart.id, adjustedCart.id, order);
-
-      const createdOrder = hookOrder ?? (await this.createOrderFromCart(adjustedCart));
+      const createdOrder = merchantOrderHookUrl
+        ? await this.callOrderHook(
+            merchantOrderHookUrl,
+            convertOrderHookRequest(originalCart, adjustedCart, issues, order),
+          )
+        : await this.createOrderFromCart(adjustedCart);
 
       getLogger().info({ ...logContext, cartId: cart.id, orderId: createdOrder.id }, 'Purchase order ordered');
 
@@ -429,16 +440,19 @@ export class PunchoutService {
   }
 
   /**
-   * Checks that every line of the purchase order is a line item or a custom line item of the original cart.
+   * Checks that the connector accepts every issue of a purchase order it orders without an order hook, which are the
+   * ones the configuration lists.
    *
-   * @throws ErrorInvalidOperation naming the lines that are not.
+   * @throws ErrorInvalidOperation naming the issues it does not accept.
    */
-  private assertLinesBelongToOriginalCart(order: PurchaseOrder, originalCart: Cart): void {
-    const lineNumbers = findPurchaseOrderLinesOutsideCart(order, originalCart).map((line) => line.externalLineNumber);
+  private assertIssuesAccepted(issues: PurchaseOrderIssue[]): void {
+    const { purchaseOrderAcceptedIssues } = getConfig();
 
-    if (lineNumbers.length > 0) {
+    const refusedIssues = issues.filter(({ code }) => !purchaseOrderAcceptedIssues.includes(code));
+
+    if (refusedIssues.length > 0) {
       throw new ErrorInvalidOperation(
-        `These purchase order lines are not lines of the cart '${originalCart.id}' the purchase order comes from: ${lineNumbers.join(', ')}`,
+        `The purchase order has issues the connector does not accept: ${refusedIssues.map(describeIssue).join('; ')}`,
       );
     }
   }
@@ -451,43 +465,33 @@ export class PunchoutService {
    * @throws ErrorInvalidOperation naming the SKUs whose price differs when the original cart is older than its days.
    */
   private async adjustPrices(cart: Cart, originalCart: Cart, order: PurchaseOrder): Promise<Cart> {
-    const mismatchedLineItems = new Map<LineItem, Money>();
-    const mismatchedCustomLineItems = new Map<CustomLineItem, Money>();
+    const { lineItems: mismatchedLineItems, customLineItems: mismatchedCustomLineItems } = findPriceMismatches(
+      order,
+      cart,
+    );
 
-    for (const lineItem of cart.lineItems) {
-      const orderLine = findOrderLine(order, lineItem.key);
-
-      if (orderLine?.unitPrice && !matchLineItemExpectedPrice(lineItem, orderLine.unitPrice)) {
-        mismatchedLineItems.set(lineItem, orderLine.unitPrice);
-
-        getLogger().info(
-          {
-            poNumber: order.poNumber,
-            cartId: cart.id,
-            lineItemId: lineItem.id,
-            expectedCents: orderLine.unitPrice.centAmount,
-          },
-          'Purchase order line item price differs from the cart',
-        );
-      }
+    for (const [lineItem, unitPrice] of mismatchedLineItems) {
+      getLogger().info(
+        {
+          poNumber: order.poNumber,
+          cartId: cart.id,
+          lineItemId: lineItem.id,
+          expectedCents: unitPrice.centAmount,
+        },
+        'Purchase order line item price differs from the cart',
+      );
     }
 
-    for (const customLineItem of cart.customLineItems) {
-      const orderLine = findOrderLine(order, customLineItem.key);
-
-      if (orderLine?.unitPrice && !matchLineItemExpectedPrice(customLineItem, orderLine.unitPrice)) {
-        mismatchedCustomLineItems.set(customLineItem, orderLine.unitPrice);
-
-        getLogger().info(
-          {
-            poNumber: order.poNumber,
-            cartId: cart.id,
-            customLineItemId: customLineItem.id,
-            expectedCents: orderLine.unitPrice.centAmount,
-          },
-          'Purchase order custom line item price differs from the cart',
-        );
-      }
+    for (const [customLineItem, unitPrice] of mismatchedCustomLineItems) {
+      getLogger().info(
+        {
+          poNumber: order.poNumber,
+          cartId: cart.id,
+          customLineItemId: customLineItem.id,
+          expectedCents: unitPrice.centAmount,
+        },
+        'Purchase order custom line item price differs from the cart',
+      );
     }
 
     if (mismatchedLineItems.size === 0 && mismatchedCustomLineItems.size === 0) {
@@ -525,54 +529,48 @@ export class PunchoutService {
   }
 
   /**
-   * Calls the order hook, when it is configured, with the original cart, the new cart and the purchase order. The hook
-   * creates the order, and answers it.
+   * Calls the order hook with the request. The hook decides on the issues the request carries, creates the order, and
+   * answers it.
    *
-   * @returns the commercetools order the merchant created, or undefined when the hook is not configured.
+   * @param url the order hook URL.
+   * @returns the commercetools order the merchant created.
    * @throws ErrorInvalidInput when the merchant refuses the order with a 4xx. The merchant's response is logged, never
    * answered to the caller.
-   * @throws ErrorBadGateway when the merchant fails, or answers something that is not a commercetools order.
+   * @throws ErrorBadGateway when the merchant fails.
+   * @throws ErrorGeneral when the merchant answers something that is not a commercetools order, so the order may not
+   * exist. The answer is logged, never passed on.
    */
-  private async callOrderHook(
-    originalCartId: string,
-    cartId: string,
-    order: PurchaseOrder,
-  ): Promise<Order | undefined> {
-    const { merchantOrderHookUrl } = getConfig();
-
-    if (!merchantOrderHookUrl) {
-      return undefined;
-    }
-
+  private async callOrderHook(url: string, request: OrderHookRequest): Promise<Order> {
     const startedAt = Date.now();
 
-    getLogger().info({ poNumber: order.poNumber, cartId }, 'Calling the order hook');
+    getLogger().info({ poNumber: request.purchaseOrder.poNumber, cartId: request.cartId }, 'Calling the order hook');
 
-    const merchantOrder = await this.merchantClient
-      .post<Order>(merchantOrderHookUrl, { originalCartId, cartId, purchaseOrder: order })
-      .catch((error: unknown) => {
-        const durationMs = Date.now() - startedAt;
+    const merchantOrder = await this.merchantClient.post<Order>(url, request).catch((error: unknown) => {
+      const durationMs = Date.now() - startedAt;
 
-        if (error instanceof MerchantRefusalError) {
-          getLogger().warn(
-            { durationMs, status: error.status, response: error.body },
-            'The order hook refused the purchase order',
-          );
+      if (error instanceof MerchantRefusalError) {
+        getLogger().warn(
+          { durationMs, status: error.status, response: error.body },
+          'The order hook refused the purchase order',
+        );
 
-          throw new ErrorInvalidInput('The merchant refused the purchase order', { cause: error });
-        }
+        throw new ErrorInvalidInput('The merchant refused the purchase order', { cause: error });
+      }
 
-        getLogger().warn({ durationMs, error }, 'The order hook failed');
+      getLogger().warn({ durationMs, error }, 'The order hook failed');
 
-        throw error;
-      });
+      throw error;
+    });
 
     const durationMs = Date.now() - startedAt;
 
     if (!isOrder(merchantOrder)) {
-      getLogger().warn({ durationMs }, 'The order hook answered something that is not a commercetools order');
+      getLogger().warn(
+        { poNumber: request.purchaseOrder.poNumber, cartId: request.cartId, durationMs, answer: merchantOrder },
+        'The order hook answered something that is not a commercetools order',
+      );
 
-      throw new ErrorBadGateway('The merchant answered something that is not a commercetools order');
+      throw new ErrorGeneral('The order could not be created');
     }
 
     getLogger().info({ orderId: merchantOrder.id, durationMs }, 'Order hook created the order');
@@ -612,6 +610,17 @@ export class PunchoutService {
     }
   }
 }
+
+/**
+ * An issue as a text for an error: its code and the lines it is about, such as `lineItemAdded (lines 2, 3)`.
+ */
+const describeIssue = ({ code, lineItemIds, externalLineNumbers }: PurchaseOrderIssue): string => {
+  if (externalLineNumbers) {
+    return `${code} (purchase order lines ${externalLineNumbers.join(', ')})`;
+  }
+
+  return lineItemIds ? `${code} (cart lines ${lineItemIds.join(', ')})` : code;
+};
 
 /**
  * How long a PunchOut session lasts in the Session API: six hours.

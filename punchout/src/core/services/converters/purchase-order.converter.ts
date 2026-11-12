@@ -99,7 +99,7 @@ export const convertCustomLineItemMoneyAction = (
  */
 const convertLineItemDraft = (line: PurchaseOrderLine, original?: LineItem): LineItemDraft => ({
   key: original?.id,
-  sku: line.product.sku,
+  sku: line.sku,
   quantity: line.quantity,
   ...(original && {
     supplyChannel: original.supplyChannel && {

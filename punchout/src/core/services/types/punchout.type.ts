@@ -126,7 +126,7 @@ export type OrderHookRequest = {
   originalCartId: string;
   cartId: string;
   issues: PurchaseOrderIssue[];
-  purchaseOrder: PurchaseOrder;
+  purchaseOrder: Omit<PurchaseOrder, 'custom'>;
 };
 
 /**

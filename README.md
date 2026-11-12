@@ -127,6 +127,13 @@ When a purchase order arrives, the connector:
 - Creates the order, or lets the merchant create it with the [order hook](docs/openapi.yaml).
 - Deletes the new cart if anything fails, so the purchase order can be sent again.
 
+The TradeCentric order id:
+
+- TradeCentric's `order_request_id` identifies the purchase order, and TradeCentric requires it in every invoice, advance shipment notice and acknowledgment of that purchase order.
+- The connector keeps it in the custom field `tradecentricorderid` (String) of the new cart, and commercetools copies it to the order. With an order hook, the merchant reads it from the new cart, which the hook receives by id, and creates the order from that cart so the field reaches the order.
+- The post-deploy script creates the custom type `tradecentric-order`, for orders and carts, with that field. To use a type of your own instead, set `TRADECENTRIC_ORDER_TYPE_KEY` to its key: the script adds the field to it when it lacks it. The type must include `order` in its resource type ids, and the field must be a String if it already exists.
+- The API client needs the `manage_types` scope for this.
+
 The issues the connector looks for:
 
 - `lineItemPriceMismatch`: the buyer's company changed the price of a line.

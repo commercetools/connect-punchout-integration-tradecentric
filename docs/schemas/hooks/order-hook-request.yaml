@@ -54,16 +54,10 @@ properties:
     properties:
       externalId:
         type: string
-        description: TradeCentric's `order_request_id`.
+        description: TradeCentric's `order_request_id`. The new cart also has it in its custom field `tradecentricorderid`.
       poNumber:
         type: string
         description: TradeCentric's `po_order_id`.
-      custom:
-        type: object
-        description: |
-          The custom fields of the cart built from the purchase order, which commercetools copies to the order. The
-          field `tradecentricorderid` has TradeCentric's `order_request_id`, which the invoices, advance shipment
-          notices and acknowledgments of the purchase order must carry.
       type:
         type: string
         enum: [new, update, delete]

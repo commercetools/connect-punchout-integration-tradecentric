@@ -1,7 +1,7 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { getConfig } from '@core/config/config.js';
-import { ensureOrderCustomType } from '@tradecentric/order-custom-type.js';
 import { getTradeCentricConfig } from '@tradecentric/tradecentric.config.js';
+import { ensureOrderCustomType } from '@/connectors/actions.js';
 
 /**
  * What the connector sets up in the project after Connect deploys it: the custom type that keeps the TradeCentric order

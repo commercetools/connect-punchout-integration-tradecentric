@@ -2,6 +2,7 @@ import {
   convertCustomLineItemMoneyAction,
   convertExternalPriceAction,
   convertPurchaseOrderCartDraft,
+  convertPurchaseOrderCustomFields,
 } from '@core/services/converters/purchase-order.converter.js';
 import { aCart, aCustomLineItem, aLineItem, aShippingInfo, money, usd } from '@tests/helpers/cart.fixtures.js';
 import { aCorePurchaseOrder, aPurchaseOrderLine } from '@tests/helpers/purchase-order.fixtures.js';
@@ -68,13 +69,13 @@ describe('convertPurchaseOrderCartDraft', () => {
     });
   });
 
-  test("it should give the cart the purchase order's custom fields", () => {
+  test('it should give the cart the custom fields it is given', () => {
     // Arrange
     const custom = { type: { typeId: 'type' as const, key: 'order-type' }, fields: { reference: '1001' } };
-    const order = aCorePurchaseOrder({ custom });
+    const order = aCorePurchaseOrder();
 
     // Act
-    const draft = convertPurchaseOrderCartDraft(order, originalCart);
+    const draft = convertPurchaseOrderCartDraft(order, originalCart, custom);
 
     // Assert
     expect(draft.custom).toEqual(custom);
@@ -337,5 +338,56 @@ describe('convertCustomLineItemMoneyAction', () => {
       customLineItemId: 'cli-1',
       money: usd(1200),
     });
+  });
+});
+
+describe('convertPurchaseOrderCustomFields', () => {
+  test('it should copy each attribute the mapping names to its field of the type', () => {
+    // Arrange
+    const order = aCorePurchaseOrder({ externalId: '1001', poNumber: 'PO-9' });
+
+    // Act
+    const custom = convertPurchaseOrderCustomFields(order, 'order-type', {
+      externalId: 'tradecentricorderid',
+      poNumber: 'buyerpo',
+    });
+
+    // Assert
+    expect(custom).toEqual({
+      type: { typeId: 'type', key: 'order-type' },
+      fields: { tradecentricorderid: '1001', buyerpo: 'PO-9' },
+    });
+  });
+
+  test('it should leave out an attribute the purchase order lacks', () => {
+    // Arrange
+    const order = aCorePurchaseOrder({ externalSessionId: undefined });
+
+    // Act
+    const custom = convertPurchaseOrderCustomFields(order, 'order-type', {
+      externalId: 'tradecentricorderid',
+      externalSessionId: 'sessionref',
+    });
+
+    // Assert
+    expect(custom?.fields).toEqual({ tradecentricorderid: '1001' });
+  });
+
+  test('it should give no custom fields when the mapping is empty', () => {
+    // Act
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), 'order-type', {});
+
+    // Assert
+    expect(custom).toBeUndefined();
+  });
+
+  test('it should give no custom fields without a type key', () => {
+    // Act
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), undefined, {
+      externalId: 'tradecentricorderid',
+    });
+
+    // Assert
+    expect(custom).toBeUndefined();
   });
 });

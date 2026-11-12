@@ -3,7 +3,7 @@ import type { OrderHookRequest, PurchaseOrder, PurchaseOrderIssue } from '@core/
 
 /**
  * The request the order hook of the merchant receives. It names the carts by id, as the merchant reads them from
- * commercetools with its own API client. The purchase order leaves out its custom fields, which the new cart already has.
+ * commercetools with its own API client.
  *
  * @param originalCart the cart the purchase order comes from.
  * @param cart the new cart built from the purchase order, with its prices.
@@ -15,13 +15,9 @@ export const convertOrderHookRequest = (
   cart: Cart,
   issues: PurchaseOrderIssue[],
   order: PurchaseOrder,
-): OrderHookRequest => {
-  const { custom, ...purchaseOrder } = order;
-
-  return {
-    originalCartId: originalCart.id,
-    cartId: cart.id,
-    issues,
-    purchaseOrder,
-  };
-};
+): OrderHookRequest => ({
+  originalCartId: originalCart.id,
+  cartId: cart.id,
+  issues,
+  purchaseOrder: order,
+});

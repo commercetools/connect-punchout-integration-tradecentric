@@ -140,6 +140,47 @@ describe('loadCoreConfig', () => {
     expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
   });
 
+  test('it should copy no purchase order attribute to a custom field by default', () => {
+    // Act
+    const config = testConfig();
+
+    // Assert
+    expect(config.orderCustomFields).toEqual({});
+    expect(config.orderCustomTypeKey).toBeUndefined();
+  });
+
+  test('it should take the mapping ORDER_CUSTOM_FIELDS lists, with the type key', () => {
+    // Act
+    const config = testConfig({
+      ORDER_CUSTOM_TYPE_KEY: 'tradecentric-order',
+      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid, poNumber:buyerpo',
+    });
+
+    // Assert
+    expect(config.orderCustomTypeKey).toBe('tradecentric-order');
+    expect(config.orderCustomFields).toEqual({ externalId: 'tradecentricorderid', poNumber: 'buyerpo' });
+  });
+
+  test.each([
+    ['an attribute a purchase order lacks', 'amount:total'],
+    ['a pair without a field', 'externalId'],
+    ['a field with characters a field cannot have', 'externalId:my field'],
+  ])('it should refuse ORDER_CUSTOM_FIELDS with %s', (_case, value) => {
+    // Act
+    const act = () => testConfig({ ORDER_CUSTOM_TYPE_KEY: 'order-type', ORDER_CUSTOM_FIELDS: value });
+
+    // Assert
+    expect(act).toThrow(/ORDER_CUSTOM_FIELDS/);
+  });
+
+  test('it should refuse ORDER_CUSTOM_FIELDS without ORDER_CUSTOM_TYPE_KEY', () => {
+    // Act
+    const act = () => testConfig({ ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid' });
+
+    // Assert
+    expect(act).toThrow(/ORDER_CUSTOM_TYPE_KEY/);
+  });
+
   test('it should accept what does not stop the order by default, and refuse an added line and a missing address', () => {
     // Act
     const config = testConfig();

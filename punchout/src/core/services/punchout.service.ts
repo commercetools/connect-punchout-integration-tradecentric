@@ -20,6 +20,7 @@ import {
   convertCustomLineItemMoneyAction,
   convertExternalPriceAction,
   convertPurchaseOrderCartDraft,
+  convertPurchaseOrderCustomFields,
 } from '@core/services/converters/purchase-order.converter.js';
 import { detectPurchaseOrderIssues, findPriceMismatches } from '@core/services/helpers/purchase-order.helper.js';
 import type {
@@ -175,7 +176,10 @@ export class PunchoutService {
 
     const originalCart = await this.getOriginalCart(order);
 
-    const cart = await this.commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart));
+    const { orderCustomTypeKey, orderCustomFields } = getConfig();
+    const custom = convertPurchaseOrderCustomFields(order, orderCustomTypeKey, orderCustomFields);
+
+    const cart = await this.commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart, custom));
 
     getLogger().info(
       { ...logContext, cartId: cart.id, originalCartId: originalCart.id },

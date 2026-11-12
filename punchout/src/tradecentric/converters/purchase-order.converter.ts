@@ -2,7 +2,6 @@ import type { Money } from '@commercetools/platform-sdk';
 import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
 import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
 import type { AddressDto, TradeCentricPurchaseOrderDraft } from '@tradecentric/dtos/purchase-order.dto.js';
-import { convertOrderCustomFields } from '@tradecentric/order-custom-type.js';
 
 type TradeCentricPurchaseOrderItem = TradeCentricPurchaseOrderDraft['items'][number];
 
@@ -27,17 +26,15 @@ const SUPPLIER_AUX_ID = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(.+)$/;
  * those ids in the return cart.
  *
  * @param draft a validated purchase order.
- * @param orderTypeKey the key of the custom type whose field keeps the TradeCentric order id on the cart and the order.
  * @throws ErrorInvalidInput when the currency is not a currency code.
  */
-export const convertPurchaseOrder = (draft: TradeCentricPurchaseOrderDraft, orderTypeKey: string): PurchaseOrder => {
+export const convertPurchaseOrder = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrder => {
   const { header, details } = draft;
   const { currency } = details;
 
   return {
     externalId: String(header.order_request_id),
     poNumber: header.po_order_id,
-    custom: convertOrderCustomFields(orderTypeKey, String(header.order_request_id)),
     type: header.po_order_type,
     cartId: getCartId(draft),
     externalSessionId: getExternalSessionId(draft),

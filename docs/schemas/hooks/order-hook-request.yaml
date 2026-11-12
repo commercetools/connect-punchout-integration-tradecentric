@@ -54,7 +54,7 @@ properties:
     properties:
       externalId:
         type: string
-        description: TradeCentric's `order_request_id`. The new cart also has it in its custom field `tradecentricorderid`.
+        description: TradeCentric's `order_request_id`.
       poNumber:
         type: string
         description: TradeCentric's `po_order_id`.

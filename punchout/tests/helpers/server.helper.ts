@@ -130,7 +130,6 @@ export const aConnector = (
     new TradeCentricService({
       tradeCentricClient: new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com', timeoutMs: 1_000 }),
       merchantErrorUrl: testConfig().merchantErrorUrl,
-      orderTypeKey: 'tradecentric-order',
       punchoutService: () => punchoutService,
     });
 

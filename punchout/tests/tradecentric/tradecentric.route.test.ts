@@ -25,7 +25,6 @@ const app = async () => {
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: new TradeCentricClient({ apiUrl: 'https://connect.tradecentric.com', timeoutMs: 1_000 }),
     merchantErrorUrl: 'https://shop.test/punchout/error',
-    orderTypeKey: 'tradecentric-order',
     punchoutService: () => punchoutService,
   });
 

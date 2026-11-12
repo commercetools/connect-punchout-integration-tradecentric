@@ -1,124 +1,109 @@
 import type { FieldDefinition, Type } from '@commercetools/platform-sdk';
 import type { CustomTypeApi } from '@core/clients/commercetools/apis/custom-type.api.js';
-import { DEFAULT_ORDER_TYPE_KEY } from '@tradecentric/order-custom-type.js';
 import { ensureOrderCustomType } from '@/connectors/actions.js';
 
 const aType = (overrides: Partial<Type> = {}): Type => ({
   id: 'type-1',
   version: 3,
-  key: 'merchant-order',
+  key: 'order-type',
   createdAt: '2026-01-01T00:00:00.000Z',
   lastModifiedAt: '2026-01-01T00:00:00.000Z',
-  name: { en: 'Merchant order' },
+  name: { en: 'Order type' },
   resourceTypeIds: ['order'],
   fieldDefinitions: [],
   ...overrides,
 });
 
-const idField = (typeName: 'String' | 'Number' = 'String'): FieldDefinition => ({
-  name: 'tradecentricorderid',
-  label: { en: 'TradeCentric order id' },
+const aField = (name: string, typeName: 'String' | 'Number' = 'String'): FieldDefinition => ({
+  name,
+  label: { en: name },
   type: { name: typeName },
   required: false,
   inputHint: 'SingleLine',
 });
 
-const customTypeApi = (existing?: Type) => {
-  const api = {
-    findByKey: vi.fn<CustomTypeApi['findByKey']>().mockResolvedValue(existing),
-    create: vi.fn<CustomTypeApi['create']>().mockResolvedValue(aType({ key: DEFAULT_ORDER_TYPE_KEY })),
-    addFieldDefinition: vi.fn<CustomTypeApi['addFieldDefinition']>().mockResolvedValue(aType({ version: 4 })),
-  };
-
-  return api;
-};
+const customTypeApi = (existing?: Type) => ({
+  findByKey: vi.fn<CustomTypeApi['findByKey']>().mockResolvedValue(existing),
+  create: vi.fn<CustomTypeApi['create']>().mockResolvedValue(aType()),
+  addFieldDefinition: vi
+    .fn<CustomTypeApi['addFieldDefinition']>()
+    .mockImplementation(async (type, fieldDefinition) =>
+      aType({ version: type.version + 1, fieldDefinitions: [fieldDefinition] }),
+    ),
+});
 
 describe('ensureOrderCustomType', () => {
-  test('it should create the default type for orders when the project has none', async () => {
+  test('it should create the type for orders with a String field per name when the project has none', async () => {
     // Arrange
     const api = customTypeApi();
 
     // Act
-    const type = await ensureOrderCustomType(api);
+    await ensureOrderCustomType(api, 'order-type', ['tradecentricorderid', 'buyerpo']);
 
     // Assert
-    expect(type.key).toBe(DEFAULT_ORDER_TYPE_KEY);
-    expect(api.findByKey).toHaveBeenCalledWith(DEFAULT_ORDER_TYPE_KEY);
+    expect(api.findByKey).toHaveBeenCalledWith('order-type');
     expect(api.create).toHaveBeenCalledWith({
-      key: DEFAULT_ORDER_TYPE_KEY,
-      name: { en: 'TradeCentric order' },
+      key: 'order-type',
+      name: { en: 'order-type' },
       resourceTypeIds: ['order'],
       fieldDefinitions: [
         {
           name: 'tradecentricorderid',
-          label: { en: 'TradeCentric order id' },
+          label: { en: 'tradecentricorderid' },
           type: { name: 'String' },
           required: false,
         },
+        { name: 'buyerpo', label: { en: 'buyerpo' }, type: { name: 'String' }, required: false },
       ],
     });
   });
 
-  test('it should leave the default type as it is when it has the field', async () => {
+  test('it should leave the type as it is when it has every field', async () => {
     // Arrange
-    const api = customTypeApi(aType({ key: DEFAULT_ORDER_TYPE_KEY, fieldDefinitions: [idField()] }));
+    const api = customTypeApi(aType({ fieldDefinitions: [aField('tradecentricorderid')] }));
 
     // Act
-    const type = await ensureOrderCustomType(api);
+    await ensureOrderCustomType(api, 'order-type', ['tradecentricorderid']);
 
     // Assert
-    expect(type.key).toBe(DEFAULT_ORDER_TYPE_KEY);
     expect(api.create).not.toHaveBeenCalled();
     expect(api.addFieldDefinition).not.toHaveBeenCalled();
   });
 
-  test("it should add the field to the merchant's type when it lacks it", async () => {
+  test('it should add only the fields the existing type lacks', async () => {
+    // Arrange
+    const api = customTypeApi(aType({ fieldDefinitions: [aField('tradecentricorderid')] }));
+
+    // Act
+    await ensureOrderCustomType(api, 'order-type', ['tradecentricorderid', 'buyerpo']);
+
+    // Assert
+    expect(api.addFieldDefinition).toHaveBeenCalledTimes(1);
+    expect(api.addFieldDefinition).toHaveBeenCalledWith(expect.objectContaining({ id: 'type-1', version: 3 }), {
+      name: 'buyerpo',
+      label: { en: 'buyerpo' },
+      type: { name: 'String' },
+      required: false,
+    });
+  });
+
+  test('it should add each missing field at the version the last one left', async () => {
     // Arrange
     const api = customTypeApi(aType());
 
     // Act
-    await ensureOrderCustomType(api, 'merchant-order');
+    await ensureOrderCustomType(api, 'order-type', ['first', 'second']);
 
     // Assert
-    expect(api.findByKey).toHaveBeenCalledWith('merchant-order');
-    expect(api.addFieldDefinition).toHaveBeenCalledWith(expect.objectContaining({ id: 'type-1', version: 3 }), {
-      name: 'tradecentricorderid',
-      label: { en: 'TradeCentric order id' },
-      type: { name: 'String' },
-      required: false,
-    });
-    expect(api.create).not.toHaveBeenCalled();
+    expect(api.addFieldDefinition.mock.calls.map(([type]) => type.version)).toEqual([3, 4]);
   });
 
-  test("it should leave the merchant's type as it is when it has the field", async () => {
-    // Arrange
-    const api = customTypeApi(aType({ fieldDefinitions: [idField()] }));
-
-    // Act
-    await ensureOrderCustomType(api, 'merchant-order');
-
-    // Assert
-    expect(api.addFieldDefinition).not.toHaveBeenCalled();
-  });
-
-  test("it should refuse a merchant's type that does not exist", async () => {
-    // Arrange
-    const api = customTypeApi();
-
-    // Act
-    const act = ensureOrderCustomType(api, 'missing');
-
-    // Assert
-    await expect(act).rejects.toThrow(/"missing" in TRADECENTRIC_ORDER_TYPE_KEY does not exist/);
-    expect(api.create).not.toHaveBeenCalled();
-  });
-
-  test("it should refuse a merchant's type that is not for orders", async () => {
+  test('it should refuse a type that is not for orders', async () => {
     // Arrange
     const api = customTypeApi(aType({ resourceTypeIds: ['customer'] }));
 
     // Act
-    const act = ensureOrderCustomType(api, 'merchant-order');
+    const act = ensureOrderCustomType(api, 'order-type', ['tradecentricorderid']);
 
     // Assert
     await expect(act).rejects.toThrow(/not for orders/);
@@ -126,10 +111,10 @@ describe('ensureOrderCustomType', () => {
 
   test('it should refuse a type whose field is not a String', async () => {
     // Arrange
-    const api = customTypeApi(aType({ fieldDefinitions: [idField('Number')] }));
+    const api = customTypeApi(aType({ fieldDefinitions: [aField('tradecentricorderid', 'Number')] }));
 
     // Act
-    const act = ensureOrderCustomType(api, 'merchant-order');
+    const act = ensureOrderCustomType(api, 'order-type', ['tradecentricorderid']);
 
     // Assert
     await expect(act).rejects.toThrow(/is not a String/);

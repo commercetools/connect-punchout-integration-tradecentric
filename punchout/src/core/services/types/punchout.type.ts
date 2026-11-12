@@ -1,4 +1,4 @@
-import type { CustomFieldsDraft, Money } from '@commercetools/platform-sdk';
+import type { Money } from '@commercetools/platform-sdk';
 
 /**
  * The PunchOut vocabulary core speaks, independent of any PunchOut gateway. A gateway maps its own payloads to and
@@ -126,7 +126,7 @@ export type OrderHookRequest = {
   originalCartId: string;
   cartId: string;
   issues: PurchaseOrderIssue[];
-  purchaseOrder: Omit<PurchaseOrder, 'custom'>;
+  purchaseOrder: PurchaseOrder;
 };
 
 /**
@@ -262,6 +262,18 @@ export type PurchaseOrderIssue = {
 };
 
 /**
+ * The text attributes of a purchase order that the configuration can copy to a custom field of the cart and the order.
+ */
+export const PURCHASE_ORDER_FIELD_SOURCES = ['externalId', 'poNumber', 'externalSessionId', 'cartId'] as const;
+
+export type PurchaseOrderFieldSource = (typeof PURCHASE_ORDER_FIELD_SOURCES)[number];
+
+/**
+ * The custom field each purchase order attribute is copied to, by the name of the field.
+ */
+export type PurchaseOrderFieldMapping = Partial<Record<PurchaseOrderFieldSource, string>>;
+
+/**
  * An approved purchase order, as the gateway delivered it.
  */
 export type PurchaseOrder = {
@@ -277,11 +289,6 @@ export type PurchaseOrder = {
   externalSessionId?: string;
   type: 'new' | 'update' | 'delete';
   poNumber: string;
-  /**
-   * The custom fields the gateway wants on the cart built from the purchase order, which commercetools copies to the
-   * order. A gateway uses them to keep what it needs later, such as its own id of the delivery.
-   */
-  custom?: CustomFieldsDraft;
   amount: Money;
   shipping?: Money;
   tax?: Money;

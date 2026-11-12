@@ -1541,6 +1541,36 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(answer).toEqual({ orderId: 'order-1' });
   });
 
+  test('it should give the new cart the custom fields ORDER_CUSTOM_FIELDS maps from the purchase order', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const config = testConfig({
+      ORDER_CUSTOM_TYPE_KEY: 'tradecentric-order',
+      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid',
+    });
+
+    // Act
+    await servicePurchaseOrder(setup, config).createPurchaseOrder(anOrderPricedAt(12000));
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        custom: { type: { typeId: 'type', key: 'tradecentric-order' }, fields: { tradecentricorderid: '1001' } },
+      }),
+    );
+  });
+
+  test('it should give the new cart no custom fields when ORDER_CUSTOM_FIELDS maps nothing', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(expect.objectContaining({ custom: undefined }));
+  });
+
   test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {
     // Arrange
     const setup = purchaseOrderSetup();

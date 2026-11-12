@@ -50,7 +50,6 @@ const service = () => {
   const tradeCentricService = new TradeCentricService({
     tradeCentricClient: client,
     merchantErrorUrl: 'https://shop.test/punchout/error',
-    orderTypeKey: 'tradecentric-order',
     punchoutService: () => punchoutService,
   });
 

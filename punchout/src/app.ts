@@ -5,7 +5,6 @@ import { currentCorrelationId } from '@core/libs/fastify/context/correlation-id.
 import { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import { PunchoutService } from '@core/services/punchout.service.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
-import { DEFAULT_ORDER_TYPE_KEY } from '@tradecentric/order-custom-type.js';
 import { getTradeCentricConfig } from '@tradecentric/tradecentric.config.js';
 import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 
@@ -65,7 +64,6 @@ export const createApp = (): App => {
   const tradeCentricService: TradeCentricService = new TradeCentricService({
     tradeCentricClient: clients.tradeCentric,
     merchantErrorUrl: core.merchantErrorUrl,
-    orderTypeKey: tradeCentric.orderTypeKey ?? DEFAULT_ORDER_TYPE_KEY,
     punchoutService: () => punchoutService,
   });
 

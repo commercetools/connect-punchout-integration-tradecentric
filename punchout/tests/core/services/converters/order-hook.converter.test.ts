@@ -23,19 +23,6 @@ describe('convertOrderHookRequest', () => {
     });
   });
 
-  test('it should leave the custom fields out of the purchase order, because the new cart has them', () => {
-    // Arrange
-    const order = aCorePurchaseOrder({
-      custom: { type: { typeId: 'type', key: 'order-type' }, fields: { reference: '1001' } },
-    });
-
-    // Act
-    const request = convertOrderHookRequest(aCart(), aCart({ id: 'new-cart-1' }), [], order);
-
-    // Assert
-    expect(request.purchaseOrder).not.toHaveProperty('custom');
-  });
-
   test('it should send an empty list of issues when the connector detected none', () => {
     // Act
     const request = convertOrderHookRequest(aCart(), aCart({ id: 'new-cart-1' }), [], aCorePurchaseOrder());

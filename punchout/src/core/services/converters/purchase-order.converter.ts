@@ -13,7 +13,13 @@ import type {
   Money,
 } from '@commercetools/platform-sdk';
 import { matchOrderLines } from '@core/services/helpers/purchase-order.helper.js';
-import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
+import type {
+  Address,
+  PurchaseOrder,
+  PurchaseOrderFieldMapping,
+  PurchaseOrderFieldSource,
+  PurchaseOrderLine,
+} from '@core/services/types/punchout.type.js';
 
 /**
  * The cart a purchase order becomes. The purchase order gives the currency, the number, the addresses and the lines,
@@ -26,8 +32,13 @@ import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/t
  *
  * @param order the purchase order, with a SKU on every line.
  * @param originalCart the cart the purchase order comes from.
+ * @param custom the custom fields of the cart, which commercetools copies to the order.
  */
-export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart: Cart): CartDraft => {
+export const convertPurchaseOrderCartDraft = (
+  order: PurchaseOrder,
+  originalCart: Cart,
+  custom?: CustomFieldsDraft,
+): CartDraft => {
   const matchedLines = matchOrderLines(order, originalCart);
   const shippingMethodId = originalCart.shippingInfo?.shippingMethod?.id;
 
@@ -50,7 +61,7 @@ export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart
       customLineItem ? [convertCustomLineItemDraft(line, customLineItem)] : [],
     ),
     purchaseOrderNumber: order.poNumber,
-    custom: order.custom,
+    custom,
     origin: 'Merchant',
   };
 };
@@ -133,6 +144,37 @@ const convertCustomLineItemDraft = (line: PurchaseOrderLine, original: CustomLin
   },
   custom: convertCustomFieldsDraft(original.custom),
 });
+
+/**
+ * The custom fields a purchase order gives its cart, so the order keeps them: each attribute the mapping names, copied
+ * to its field of the custom type. An attribute the purchase order lacks is left out.
+ *
+ * @param order the purchase order.
+ * @param typeKey the key of the custom type that has the fields.
+ * @param mapping the custom field each purchase order attribute is copied to.
+ * @returns undefined when the mapping copies nothing.
+ */
+export const convertPurchaseOrderCustomFields = (
+  order: PurchaseOrder,
+  typeKey: string | undefined,
+  mapping: PurchaseOrderFieldMapping,
+): CustomFieldsDraft | undefined => {
+  if (!typeKey) {
+    return undefined;
+  }
+
+  const fields: Record<string, string> = {};
+
+  for (const [source, field] of Object.entries(mapping) as [PurchaseOrderFieldSource, string][]) {
+    const value = order[source];
+
+    if (value !== undefined) {
+      fields[field] = value;
+    }
+  }
+
+  return Object.keys(fields).length > 0 ? { type: { typeId: 'type', key: typeKey }, fields } : undefined;
+};
 
 /**
  * The custom fields of a resource as a draft of the same ones, or none when it has no custom fields.

@@ -127,11 +127,12 @@ When a purchase order arrives, the connector:
 - Creates the order, or lets the merchant create it with the [order hook](docs/openapi.yaml).
 - Deletes the new cart if anything fails, so the purchase order can be sent again.
 
-The TradeCentric order id:
+The custom fields of the order:
 
-- TradeCentric's `order_request_id` identifies the purchase order, and TradeCentric requires it in every invoice, advance shipment notice and acknowledgment of that purchase order.
-- The connector keeps it in the custom field `tradecentricorderid` (String) of the new cart, and commercetools copies it to the order. With an order hook, the merchant reads it from the new cart, which the hook receives by id, and creates the order from that cart so the field reaches the order.
-- The post-deploy script creates the custom type `tradecentric-order`, for orders and carts, with that field. To use a type of your own instead, set `TRADECENTRIC_ORDER_TYPE_KEY` to its key: the script adds the field to it when it lacks it. The type must include `order` in its resource type ids, and the field must be a String if it already exists.
+- TradeCentric's `order_request_id`, which the connector calls `externalId`, identifies the purchase order, and TradeCentric requires it in every invoice, advance shipment notice and acknowledgment of that purchase order.
+- `ORDER_CUSTOM_FIELDS` says which attributes of the purchase order the connector copies to custom fields of the new cart, and commercetools copies them to the order. By default, `externalId:tradecentricorderid` copies the `order_request_id` to the field `tradecentricorderid`.
+- With an order hook, the merchant reads the fields from the new cart, which the hook receives by id, and creates the order from that cart so the fields reach the order.
+- The post-deploy script creates the custom type `ORDER_CUSTOM_TYPE_KEY` names, for orders and carts, with a String field for each name. When the type exists, it adds the missing fields to it, so you can use your own order type. The type must include `order` in its resource type ids, and a field that already exists must be a String.
 - The API client needs the `manage_types` scope for this.
 
 The issues the connector looks for:
@@ -207,7 +208,8 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
 | `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
-| `TRADECENTRIC_ORDER_TYPE_KEY` | | Optional. The key of an existing custom type for orders. The post-deploy script adds the field `tradecentricorderid` to it when it lacks it, and the type must include `order` in its resource type ids. Without it, the post-deploy script creates the type `tradecentric-order`. Carts and orders keep TradeCentric's order id in that field, which the invoices, advance shipment notices and acknowledgments of the purchase order must carry |
+| `ORDER_CUSTOM_TYPE_KEY` | | Optional, `tradecentric-order` by default. The key of the custom type for orders that has the fields `ORDER_CUSTOM_FIELDS` names, and that types the cart a purchase order becomes. The post-deploy script creates it, or adds the missing fields when it exists, so you can use your own order type. See [Purchase order](#3-purchase-order) |
+| `ORDER_CUSTOM_FIELDS` | | Optional, `externalId:tradecentricorderid` by default. The purchase order attributes to copy to a String custom field of the cart and the order, as `attribute:field` pairs separated by commas. The attributes are `externalId`, `poNumber`, `externalSessionId` and `cartId`. Needs `ORDER_CUSTOM_TYPE_KEY`. Empty copies nothing |
 | `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
@@ -300,7 +302,7 @@ Your own code goes outside `core`:
 
 - `src/app.ts` creates the instances.
 - `src/server.ts` registers extra routes.
-- `src/connectors/post-deploy.ts` holds any setup in the project. It creates the custom type with the TradeCentric order id, or adds the field to the type `TRADECENTRIC_ORDER_TYPE_KEY` names.
+- `src/connectors/post-deploy.ts` holds any setup in the project. It creates the custom type for the order fields, or adds the missing fields to it.
 
 ### Adding another PunchOut gateway
 

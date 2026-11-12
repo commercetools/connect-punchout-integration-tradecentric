@@ -1,14 +1,22 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { getConfig } from '@core/config/config.js';
-import { getTradeCentricConfig } from '@tradecentric/tradecentric.config.js';
 import { ensureOrderCustomType } from '@/connectors/actions.js';
 
 /**
- * What the connector sets up in the project after Connect deploys it: the custom type that keeps the TradeCentric order
- * id on carts and orders. It creates the type, or adds the field to the type TRADECENTRIC_ORDER_TYPE_KEY names.
+ * What the connector sets up in the project after Connect deploys it: the custom type that keeps the purchase order
+ * attributes `ORDER_CUSTOM_FIELDS` names on carts and orders. It creates the type `ORDER_CUSTOM_TYPE_KEY` names, or adds
+ * the missing fields to it when it exists. It does nothing when no field is copied.
  */
 async function postDeploy(): Promise<void> {
-  const core = getConfig();
+  const { orderCustomTypeKey, orderCustomFields, ...core } = getConfig();
+  const fieldNames = Object.values(orderCustomFields);
+
+  if (!orderCustomTypeKey || fieldNames.length === 0) {
+    process.stdout.write('No purchase order attribute is copied to a custom field\n');
+
+    return;
+  }
+
   const commercetools = new CommercetoolsClient({
     projectKey: core.projectKey,
     clientId: core.clientId,
@@ -20,7 +28,7 @@ async function postDeploy(): Promise<void> {
     correlationId: () => undefined,
   });
 
-  const type = await ensureOrderCustomType(commercetools.customType, getTradeCentricConfig().orderTypeKey);
+  const type = await ensureOrderCustomType(commercetools.customType, orderCustomTypeKey, fieldNames);
 
   process.stdout.write(`Custom type "${type.key}" is ready\n`);
 }

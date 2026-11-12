@@ -1,7 +1,6 @@
 import type { CartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import type { CustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
 import type { OrderApi } from '@core/clients/commercetools/apis/order.api.js';
-import type { ProductApi } from '@core/clients/commercetools/apis/product.api.js';
 import type { SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { MerchantClient } from '@core/clients/merchant.client.js';
@@ -61,13 +60,6 @@ export const fakeOrderApi = (): OrderApi => ({
 });
 
 /**
- * A Product API where every SKU is published.
- */
-export const fakeProductApi = (): ProductApi => ({
-  findPublishedSkus: vi.fn(async (skus: string[]) => skus),
-});
-
-/**
  * A merchant client that fails unless a test says what the merchant answers.
  */
 export const fakeMerchantClient = (): MerchantClient => {
@@ -89,7 +81,6 @@ export type PunchoutServiceTestOptions = {
   customerApi?: CustomerApi;
   cartApi?: CartApi;
   orderApi?: OrderApi;
-  productApi?: ProductApi;
   merchantClient?: MerchantClient;
   punchoutGatewayService?: PunchoutGatewayService;
 };
@@ -103,7 +94,6 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
   const customerApi = options.customerApi ?? fakeCustomerApi();
   const cartApi = options.cartApi ?? fakeCartApi();
   const orderApi = options.orderApi ?? fakeOrderApi();
-  const productApi = options.productApi ?? fakeProductApi();
 
   return new PunchoutService({
     commercetoolsClient: new CommercetoolsClient({
@@ -120,7 +110,6 @@ export const aPunchoutService = (options: PunchoutServiceTestOptions = {}): Punc
         customer: () => customerApi,
         cart: () => cartApi,
         order: () => orderApi,
-        product: () => productApi,
       },
     }),
     merchantClient: options.merchantClient ?? fakeMerchantClient(),

@@ -5,7 +5,6 @@ import { AccessTokenProvider } from '@core/clients/commercetools/access-token.pr
 import { type CartApi, DefaultCartApi } from '@core/clients/commercetools/apis/cart.api.js';
 import { type CustomerApi, DefaultCustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
 import { DefaultOrderApi, type OrderApi } from '@core/clients/commercetools/apis/order.api.js';
-import { DefaultProductApi, type ProductApi } from '@core/clients/commercetools/apis/product.api.js';
 import { DefaultSessionApi, type SessionApi } from '@core/clients/commercetools/apis/session.api.js';
 
 /**
@@ -26,7 +25,6 @@ export type ApiFactories = {
   customer?: (dependencies: ApiDependencies) => CustomerApi;
   cart?: (dependencies: ApiDependencies) => CartApi;
   order?: (dependencies: ApiDependencies) => OrderApi;
-  product?: (dependencies: ApiDependencies) => ProductApi;
 };
 
 export type CommercetoolsClientOpts = {
@@ -70,7 +68,6 @@ export class CommercetoolsClient {
   private customerApi: CustomerApi | undefined;
   private cartApi: CartApi | undefined;
   private orderApi: OrderApi | undefined;
-  private productApi: ProductApi | undefined;
   private readonly apis: ApiFactories | undefined;
 
   /**
@@ -122,15 +119,6 @@ export class CommercetoolsClient {
     this.orderApi ??= this.apis?.order?.(this.dependencies) ?? new DefaultOrderApi(this.dependencies);
 
     return this.orderApi;
-  }
-
-  /**
-   * The Product Projections API.
-   */
-  get product(): ProductApi {
-    this.productApi ??= this.apis?.product?.(this.dependencies) ?? new DefaultProductApi(this.dependencies);
-
-    return this.productApi;
   }
 }
 

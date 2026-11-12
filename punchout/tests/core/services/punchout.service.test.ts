@@ -23,7 +23,6 @@ import {
   fakeLogger,
   fakeMerchantClient,
   fakeOrderApi,
-  fakeProductApi,
   fakePunchoutGatewayService,
   fakeSessionApi,
   freezeCartsOnUpdate,
@@ -879,7 +878,6 @@ describe('PunchoutService.createPurchaseOrder', () => {
     const orderApi = fakeOrderApi();
     vi.mocked(orderApi.createFromCart).mockResolvedValue(anOrder({ id: 'order-1' }));
 
-    const productApi = fakeProductApi();
     const merchantClient = fakeMerchantClient();
     vi.mocked(merchantClient.post).mockResolvedValue(anOrder({ id: 'order-1' }));
     const logger = fakeLogger();
@@ -889,7 +887,6 @@ describe('PunchoutService.createPurchaseOrder', () => {
       newCart,
       cartApi,
       orderApi,
-      productApi,
       merchantClient,
       logger,
     };
@@ -912,7 +909,6 @@ describe('PunchoutService.createPurchaseOrder', () => {
       config,
       cartApi: setup.cartApi,
       orderApi: setup.orderApi,
-      productApi: setup.productApi,
       merchantClient: setup.merchantClient,
       logger: setup.logger,
     });

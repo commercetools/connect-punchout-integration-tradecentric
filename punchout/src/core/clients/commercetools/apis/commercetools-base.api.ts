@@ -1,5 +1,4 @@
-import type { ApiRequest } from '@commercetools/platform-sdk';
-import type { ApiDependencies } from '@core/clients/commercetools/commercetools.client.js';
+import type { ApiRequest, ByProjectKeyRequestBuilder } from '@commercetools/platform-sdk';
 import {
   CommercetoolsApiError,
   isCommercetoolsHttpError,
@@ -19,17 +18,24 @@ export type NotFoundResource = {
 };
 
 /**
+ * What the resource APIs are built from: the platform SDK root, shared with the rest of the client.
+ */
+export type CommercetoolsBaseApiOpts = {
+  root: ByProjectKeyRequestBuilder;
+};
+
+/**
  * The base of the resource APIs on the platform SDK: one place that runs a request and turns its failures into
  * application errors.
  */
 export abstract class CommercetoolsBaseApi {
-  protected readonly dependencies: ApiDependencies;
+  protected readonly root: ByProjectKeyRequestBuilder;
 
   /**
-   * @param dependencies the platform SDK root, shared with the rest of the client.
+   * @param opts the platform SDK root the requests run on.
    */
-  constructor(dependencies: ApiDependencies) {
-    this.dependencies = dependencies;
+  constructor(opts: CommercetoolsBaseApiOpts) {
+    this.root = opts.root;
   }
 
   /**
@@ -63,5 +69,15 @@ export abstract class CommercetoolsBaseApi {
 
       throw convertTransportError(error, 'commercetools API');
     }
+  }
+
+  /**
+   * A text as a quoted literal of a commercetools query predicate. Quotes and backslashes are escaped, so the text
+   * cannot change the predicate.
+   *
+   * @param text any text, such as an email or a SKU.
+   */
+  protected quotePredicateText(text: string): string {
+    return `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
   }
 }

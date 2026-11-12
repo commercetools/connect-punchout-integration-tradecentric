@@ -7,12 +7,7 @@ import {
   splitCommaList,
 } from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
-import {
-  PURCHASE_ORDER_FIELD_SOURCES,
-  type PurchaseOrderFieldMapping,
-  type PurchaseOrderFieldSource,
-  PurchaseOrderIssueCode,
-} from '@core/services/types/punchout.type.js';
+import { PurchaseOrderIssueCode } from '@core/services/types/punchout.type.js';
 import Type from 'typebox';
 
 /**
@@ -33,12 +28,6 @@ const DEFAULT_ACCEPTED_ISSUES = [
  * not name another.
  */
 const DEFAULT_ORDER_CUSTOM_TYPE_KEY = 'punchout-tradecentric-order-details';
-
-/**
- * The purchase order attributes copied to custom fields, and the fields, when the configuration does not list any: the
- * id of the purchase order and the id of the punchout session, in TradeCentric's words.
- */
-const DEFAULT_ORDER_CUSTOM_FIELDS = 'externalId:tradeCentricOrderId,externalSessionId:tradeCentricSessionId';
 
 /**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
@@ -66,10 +55,6 @@ const CoreEnvironmentSchema = Type.Object({
   PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
   PURCHASE_ORDER_ACCEPTED_ISSUES: Type.Optional(CommaList(Object.values(PurchaseOrderIssueCode))),
   ORDER_CUSTOM_TYPE_KEY: Type.String({ pattern: '^[A-Za-z0-9_-]{2,256}$', default: DEFAULT_ORDER_CUSTOM_TYPE_KEY }),
-  ORDER_CUSTOM_FIELDS: CommaList(
-    PURCHASE_ORDER_FIELD_SOURCES.map((source) => `${source}:[A-Za-z0-9_-]{2,36}`),
-    { default: DEFAULT_ORDER_CUSTOM_FIELDS },
-  ),
 });
 
 /**
@@ -139,16 +124,10 @@ export type CoreConfig = {
   purchaseOrderAcceptedIssues: PurchaseOrderIssueCode[];
 
   /**
-   * The key of the custom type for orders, which also types the cart a purchase order becomes, that has the fields
-   * `orderCustomFields` names.
+   * The key of the custom type for orders, which also types the cart a purchase order becomes, that has the custom
+   * fields the gateway puts in the purchase order.
    */
   orderCustomTypeKey: string;
-
-  /**
-   * The custom field each purchase order attribute is copied to, such as `externalId` to `tradeCentricOrderId`, by
-   * default. The fields are on the custom type `orderCustomTypeKey` names, of type String.
-   */
-  orderCustomFields: PurchaseOrderFieldMapping;
 };
 
 /**
@@ -182,23 +161,7 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
       ? splitCommaList<PurchaseOrderIssueCode>(variables.PURCHASE_ORDER_ACCEPTED_ISSUES)
       : DEFAULT_ACCEPTED_ISSUES,
     orderCustomTypeKey: variables.ORDER_CUSTOM_TYPE_KEY,
-    orderCustomFields: parseOrderCustomFields(variables.ORDER_CUSTOM_FIELDS),
   };
-};
-
-/**
- * The mapping a list of `attribute:field` pairs, which `CommaList` accepted, writes. A later pair replaces an earlier
- * one for the same attribute.
- */
-const parseOrderCustomFields = (list: string): PurchaseOrderFieldMapping => {
-  const mapping: PurchaseOrderFieldMapping = {};
-
-  for (const pair of splitCommaList(list)) {
-    const [source, field] = pair.split(':') as [PurchaseOrderFieldSource, string];
-    mapping[source] = field;
-  }
-
-  return mapping;
 };
 
 let coreConfig: CoreConfig | undefined;

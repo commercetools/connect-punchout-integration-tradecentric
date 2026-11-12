@@ -342,40 +342,33 @@ describe('convertCustomLineItemMoneyAction', () => {
 });
 
 describe('convertPurchaseOrderCustomFields', () => {
-  test('it should copy each attribute the mapping names to its field of the type', () => {
+  test('it should give the custom fields of the purchase order on the custom type', () => {
     // Arrange
-    const order = aCorePurchaseOrder({ externalId: '1001', externalSessionId: 'sess-9' });
+    const order = aCorePurchaseOrder({
+      customFields: { tradeCentricOrderId: '1001', tradeCentricSessionId: 'sess-9' },
+    });
 
     // Act
-    const custom = convertPurchaseOrderCustomFields(order, 'order-type', {
-      externalId: 'tradecentricorderid',
-      externalSessionId: 'tradecentricsessionid',
-    });
+    const custom = convertPurchaseOrderCustomFields(order, 'order-type');
 
     // Assert
     expect(custom).toEqual({
       type: { typeId: 'type', key: 'order-type' },
-      fields: { tradecentricorderid: '1001', tradecentricsessionid: 'sess-9' },
+      fields: { tradeCentricOrderId: '1001', tradeCentricSessionId: 'sess-9' },
     });
   });
 
-  test('it should leave out an attribute the purchase order lacks', () => {
-    // Arrange
-    const order = aCorePurchaseOrder({ externalSessionId: undefined });
-
+  test('it should give no custom fields when the purchase order has none', () => {
     // Act
-    const custom = convertPurchaseOrderCustomFields(order, 'order-type', {
-      externalId: 'tradecentricorderid',
-      externalSessionId: 'sessionref',
-    });
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder({ customFields: {} }), 'order-type');
 
     // Assert
-    expect(custom?.fields).toEqual({ tradecentricorderid: '1001' });
+    expect(custom).toBeUndefined();
   });
 
-  test('it should give no custom fields when the mapping is empty', () => {
+  test('it should give no custom fields when the purchase order has no custom fields attribute', () => {
     // Act
-    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), 'order-type', {});
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), 'order-type');
 
     // Assert
     expect(custom).toBeUndefined();

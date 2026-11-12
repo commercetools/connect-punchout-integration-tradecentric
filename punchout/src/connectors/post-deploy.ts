@@ -1,15 +1,15 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { getConfig } from '@core/config/config.js';
+import { TRADECENTRIC_ORDER_FIELDS } from '@tradecentric/order-custom-fields.js';
 import { ensureOrderCustomType } from '@/connectors/actions.js';
 
 /**
- * What the connector sets up in the project after Connect deploys it: the custom type that keeps the purchase order
- * attributes `ORDER_CUSTOM_FIELDS` names on carts and orders. It creates the type `ORDER_CUSTOM_TYPE_KEY` names, or adds
- * the missing fields to it when it exists.
+ * What the connector sets up in the project after Connect deploys it: the custom type that keeps the TradeCentric
+ * order id and session id on carts and orders. It creates the type `ORDER_CUSTOM_TYPE_KEY` names, or adds the missing
+ * fields to it when it exists.
  */
 async function postDeploy(): Promise<void> {
-  const { orderCustomTypeKey, orderCustomFields, ...core } = getConfig();
-  const fieldNames = Object.values(orderCustomFields);
+  const core = getConfig();
 
   const commercetools = new CommercetoolsClient({
     projectKey: core.projectKey,
@@ -22,7 +22,11 @@ async function postDeploy(): Promise<void> {
     correlationId: () => undefined,
   });
 
-  const type = await ensureOrderCustomType(commercetools.customType, orderCustomTypeKey, fieldNames);
+  const type = await ensureOrderCustomType(
+    commercetools.customType,
+    core.orderCustomTypeKey,
+    TRADECENTRIC_ORDER_FIELDS,
+  );
 
   process.stdout.write(`Custom type "${type.key}" is ready\n`);
 }

@@ -126,7 +126,7 @@ export type OrderHookRequest = {
   originalCartId: string;
   cartId: string;
   issues: PurchaseOrderIssue[];
-  purchaseOrder: PurchaseOrder;
+  purchaseOrder: Omit<PurchaseOrder, 'customFields'>;
 };
 
 /**
@@ -262,18 +262,6 @@ export type PurchaseOrderIssue = {
 };
 
 /**
- * The text attributes of a purchase order that the configuration can copy to a custom field of the cart and the order.
- */
-export const PURCHASE_ORDER_FIELD_SOURCES = ['externalId', 'externalSessionId'] as const;
-
-export type PurchaseOrderFieldSource = (typeof PURCHASE_ORDER_FIELD_SOURCES)[number];
-
-/**
- * The custom field each purchase order attribute is copied to, by the name of the field.
- */
-export type PurchaseOrderFieldMapping = Partial<Record<PurchaseOrderFieldSource, string>>;
-
-/**
  * An approved purchase order, as the gateway delivered it.
  */
 export type PurchaseOrder = {
@@ -289,6 +277,11 @@ export type PurchaseOrder = {
   externalSessionId?: string;
   type: 'new' | 'update' | 'delete';
   poNumber: string;
+  /**
+   * The text the gateway wants kept on the cart the purchase order becomes, and on its order, by the name of the custom
+   * field. The fields belong to the custom type `orderCustomTypeKey` of the configuration names.
+   */
+  customFields?: Record<string, string>;
   amount: Money;
   shipping?: Money;
   tax?: Money;

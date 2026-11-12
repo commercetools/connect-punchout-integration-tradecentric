@@ -140,43 +140,20 @@ describe('loadCoreConfig', () => {
     expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
   });
 
-  test('it should copy the order id and the session id to custom fields of a custom type by default', () => {
+  test('it should keep the custom fields of a purchase order on a custom type with a default key', () => {
     // Act
     const config = testConfig();
 
     // Assert
     expect(config.orderCustomTypeKey).toBe('punchout-tradecentric-order-details');
-    expect(config.orderCustomFields).toEqual({
-      externalId: 'tradeCentricOrderId',
-      externalSessionId: 'tradeCentricSessionId',
-    });
   });
 
-  test('it should take the mapping ORDER_CUSTOM_FIELDS lists, with the type key', () => {
+  test('it should take the custom type key ORDER_CUSTOM_TYPE_KEY names', () => {
     // Act
-    const config = testConfig({
-      ORDER_CUSTOM_TYPE_KEY: 'tradecentric-order',
-      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid, externalSessionId:tradecentricsessionid',
-    });
+    const config = testConfig({ ORDER_CUSTOM_TYPE_KEY: 'merchant-order' });
 
     // Assert
-    expect(config.orderCustomTypeKey).toBe('tradecentric-order');
-    expect(config.orderCustomFields).toEqual({
-      externalId: 'tradecentricorderid',
-      externalSessionId: 'tradecentricsessionid',
-    });
-  });
-
-  test.each([
-    ['an attribute a purchase order lacks', 'amount:total'],
-    ['a pair without a field', 'externalId'],
-    ['a field with characters a field cannot have', 'externalId:my field'],
-  ])('it should refuse ORDER_CUSTOM_FIELDS with %s', (_case, value) => {
-    // Act
-    const act = () => testConfig({ ORDER_CUSTOM_TYPE_KEY: 'order-type', ORDER_CUSTOM_FIELDS: value });
-
-    // Assert
-    expect(act).toThrow(/ORDER_CUSTOM_FIELDS/);
+    expect(config.orderCustomTypeKey).toBe('merchant-order');
   });
 
   test('it should refuse an ORDER_CUSTOM_TYPE_KEY with characters a key cannot have', () => {

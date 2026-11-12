@@ -176,8 +176,7 @@ export class PunchoutService {
 
     const originalCart = await this.getOriginalCart(order);
 
-    const { orderCustomTypeKey, orderCustomFields } = getConfig();
-    const custom = convertPurchaseOrderCustomFields(order, orderCustomTypeKey, orderCustomFields);
+    const custom = convertPurchaseOrderCustomFields(order, getConfig().orderCustomTypeKey);
 
     const cart = await this.commercetoolsClient.cart.create(convertPurchaseOrderCartDraft(order, originalCart, custom));
 

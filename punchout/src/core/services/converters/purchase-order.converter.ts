@@ -13,13 +13,7 @@ import type {
   Money,
 } from '@commercetools/platform-sdk';
 import { matchOrderLines } from '@core/services/helpers/purchase-order.helper.js';
-import type {
-  Address,
-  PurchaseOrder,
-  PurchaseOrderFieldMapping,
-  PurchaseOrderFieldSource,
-  PurchaseOrderLine,
-} from '@core/services/types/punchout.type.js';
+import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
 
 /**
  * The cart a purchase order becomes. The purchase order gives the currency, the number, the addresses and the lines,
@@ -146,31 +140,20 @@ const convertCustomLineItemDraft = (line: PurchaseOrderLine, original: CustomLin
 });
 
 /**
- * The custom fields a purchase order gives its cart, so the order keeps them: each attribute the mapping names, copied
- * to its field of the custom type. An attribute the purchase order lacks is left out.
+ * The custom fields a purchase order gives its cart, so the order keeps them: the text the gateway put in the purchase
+ * order, on the custom type.
  *
  * @param order the purchase order.
  * @param typeKey the key of the custom type that has the fields.
- * @param mapping the custom field each purchase order attribute is copied to.
- * @returns undefined when the purchase order has none of the attributes the mapping names.
+ * @returns undefined when the purchase order has no custom fields.
  */
 export const convertPurchaseOrderCustomFields = (
   order: PurchaseOrder,
   typeKey: string,
-  mapping: PurchaseOrderFieldMapping,
-): CustomFieldsDraft | undefined => {
-  const fields: Record<string, string> = {};
-
-  for (const [source, field] of Object.entries(mapping) as [PurchaseOrderFieldSource, string][]) {
-    const value = order[source];
-
-    if (value !== undefined) {
-      fields[field] = value;
-    }
-  }
-
-  return Object.keys(fields).length > 0 ? { type: { typeId: 'type', key: typeKey }, fields } : undefined;
-};
+): CustomFieldsDraft | undefined =>
+  order.customFields && Object.keys(order.customFields).length > 0
+    ? { type: { typeId: 'type', key: typeKey }, fields: order.customFields }
+    : undefined;
 
 /**
  * The custom fields of a resource as a draft of the same ones, or none when it has no custom fields.

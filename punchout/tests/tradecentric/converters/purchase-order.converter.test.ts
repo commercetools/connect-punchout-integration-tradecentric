@@ -16,6 +16,7 @@ describe('convertPurchaseOrder', () => {
       type: 'new',
       cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
       externalSessionId: 'abcde12345fghij',
+      customFields: { tradeCentricOrderId: '12345678', tradeCentricSessionId: 'abcde12345fghij' },
       amount: { centAmount: 14209, currencyCode: 'USD' },
       shipping: { centAmount: 1009, currencyCode: 'USD' },
       tax: { centAmount: 864, currencyCode: 'USD' },
@@ -81,6 +82,18 @@ describe('convertPurchaseOrder', () => {
 
     // Assert
     expect(order.externalSessionId).toBeUndefined();
+  });
+
+  test('it should keep only the order id as a custom field when no line has a session id', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+    request.items = request.items.map((item) => ({ ...item, session_key: undefined })) as typeof request.items;
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.customFields).toEqual({ tradeCentricOrderId: '12345678' });
   });
 
   test('it should get the cart from the first line that has a supplier auxiliary id, even when the first line has none', () => {

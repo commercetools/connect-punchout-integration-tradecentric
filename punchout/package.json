@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit && tsc -p ../tools",
     "lint": "biome check . ../tools",
     "lint:fix": "biome check --write . ../tools",
-    "connector:post-deploy": "node ./dist/connectors/post-deploy.js",
+    "connector:post-deploy": "node --env-file-if-exists=.env ./dist/connectors/post-deploy.js",
     "connector:pre-undeploy": "node ./dist/connectors/pre-undeploy.js"
   },
   "devDependencies": {

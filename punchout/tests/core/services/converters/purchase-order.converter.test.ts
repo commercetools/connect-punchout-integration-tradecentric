@@ -380,14 +380,4 @@ describe('convertPurchaseOrderCustomFields', () => {
     // Assert
     expect(custom).toBeUndefined();
   });
-
-  test('it should give no custom fields without a type key', () => {
-    // Act
-    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), undefined, {
-      externalId: 'tradecentricorderid',
-    });
-
-    // Assert
-    expect(custom).toBeUndefined();
-  });
 });

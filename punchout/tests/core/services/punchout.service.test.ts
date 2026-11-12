@@ -1541,13 +1541,29 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(answer).toEqual({ orderId: 'order-1' });
   });
 
-  test('it should give the new cart the custom fields ORDER_CUSTOM_FIELDS maps from the purchase order', async () => {
+  test('it should give the new cart the order id and the session id as custom fields by default', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    const config = testConfig({
-      ORDER_CUSTOM_TYPE_KEY: 'tradecentric-order',
-      ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid',
-    });
+    const order = { ...anOrderPricedAt(12000), externalSessionId: 'sess-1' };
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        custom: {
+          type: { typeId: 'type', key: 'punchout-tradecentric-order-details' },
+          fields: { tradeCentricOrderId: '1001', tradeCentricSessionId: 'sess-1' },
+        },
+      }),
+    );
+  });
+
+  test('it should give the new cart the custom fields ORDER_CUSTOM_FIELDS maps, on ORDER_CUSTOM_TYPE_KEY', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const config = testConfig({ ORDER_CUSTOM_TYPE_KEY: 'merchant-order', ORDER_CUSTOM_FIELDS: 'externalId:tcRef' });
 
     // Act
     await servicePurchaseOrder(setup, config).createPurchaseOrder(anOrderPricedAt(12000));
@@ -1555,20 +1571,9 @@ describe('PunchoutService.createPurchaseOrder', () => {
     // Assert
     expect(setup.cartApi.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        custom: { type: { typeId: 'type', key: 'tradecentric-order' }, fields: { tradecentricorderid: '1001' } },
+        custom: { type: { typeId: 'type', key: 'merchant-order' }, fields: { tcRef: '1001' } },
       }),
     );
-  });
-
-  test('it should give the new cart no custom fields when ORDER_CUSTOM_FIELDS maps nothing', async () => {
-    // Arrange
-    const setup = purchaseOrderSetup();
-
-    // Act
-    await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
-
-    // Assert
-    expect(setup.cartApi.create).toHaveBeenCalledWith(expect.objectContaining({ custom: undefined }));
   });
 
   test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {

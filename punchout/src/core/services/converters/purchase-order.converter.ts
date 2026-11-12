@@ -152,17 +152,13 @@ const convertCustomLineItemDraft = (line: PurchaseOrderLine, original: CustomLin
  * @param order the purchase order.
  * @param typeKey the key of the custom type that has the fields.
  * @param mapping the custom field each purchase order attribute is copied to.
- * @returns undefined when the mapping copies nothing.
+ * @returns undefined when the purchase order has none of the attributes the mapping names.
  */
 export const convertPurchaseOrderCustomFields = (
   order: PurchaseOrder,
-  typeKey: string | undefined,
+  typeKey: string,
   mapping: PurchaseOrderFieldMapping,
 ): CustomFieldsDraft | undefined => {
-  if (!typeKey) {
-    return undefined;
-  }
-
   const fields: Record<string, string> = {};
 
   for (const [source, field] of Object.entries(mapping) as [PurchaseOrderFieldSource, string][]) {

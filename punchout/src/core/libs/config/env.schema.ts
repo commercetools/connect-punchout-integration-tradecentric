@@ -29,11 +29,12 @@ export const IssuedSecret = () => Type.String({ pattern: '^\\S+$' });
  * A list of values separated by commas, each one of the allowed values. Spaces around the commas are ignored.
  *
  * @param values the values the list can hold.
+ * @param options the list that applies when the variable is not set.
  */
-export const CommaList = (values: readonly string[]) => {
+export const CommaList = (values: readonly string[], options: { default?: string } = {}) => {
   const value = `(${values.join('|')})`;
 
-  return Type.String({ pattern: `^\\s*${value}(\\s*,\\s*${value})*\\s*$` });
+  return Type.String({ pattern: `^\\s*${value}(\\s*,\\s*${value})*\\s*$`, ...options });
 };
 
 /**

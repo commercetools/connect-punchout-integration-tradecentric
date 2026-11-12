@@ -7,7 +7,6 @@ import {
   splitCommaList,
 } from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
-import { ErrorConfiguration } from '@core/libs/errors/app.error.js';
 import {
   PURCHASE_ORDER_FIELD_SOURCES,
   type PurchaseOrderFieldMapping,
@@ -28,6 +27,18 @@ const DEFAULT_ACCEPTED_ISSUES = [
   PurchaseOrderIssueCode.LineItemRemoved,
   PurchaseOrderIssueCode.MissingShippingMethod,
 ];
+
+/**
+ * The custom type that keeps the custom fields of a purchase order on its cart and order, when the configuration does
+ * not name another.
+ */
+const DEFAULT_ORDER_CUSTOM_TYPE_KEY = 'punchout-tradecentric-order-details';
+
+/**
+ * The purchase order attributes copied to custom fields, and the fields, when the configuration does not list any: the
+ * id of the purchase order and the id of the punchout session, in TradeCentric's words.
+ */
+const DEFAULT_ORDER_CUSTOM_FIELDS = 'externalId:tradeCentricOrderId,externalSessionId:tradeCentricSessionId';
 
 /**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
@@ -54,9 +65,10 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
   PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
   PURCHASE_ORDER_ACCEPTED_ISSUES: Type.Optional(CommaList(Object.values(PurchaseOrderIssueCode))),
-  ORDER_CUSTOM_TYPE_KEY: Type.Optional(Type.String({ pattern: '^[A-Za-z0-9_-]{2,256}$' })),
-  ORDER_CUSTOM_FIELDS: Type.Optional(
-    CommaList(PURCHASE_ORDER_FIELD_SOURCES.map((source) => `${source}:[A-Za-z0-9_-]{2,36}`)),
+  ORDER_CUSTOM_TYPE_KEY: Type.String({ pattern: '^[A-Za-z0-9_-]{2,256}$', default: DEFAULT_ORDER_CUSTOM_TYPE_KEY }),
+  ORDER_CUSTOM_FIELDS: CommaList(
+    PURCHASE_ORDER_FIELD_SOURCES.map((source) => `${source}:[A-Za-z0-9_-]{2,36}`),
+    { default: DEFAULT_ORDER_CUSTOM_FIELDS },
   ),
 });
 
@@ -128,13 +140,13 @@ export type CoreConfig = {
 
   /**
    * The key of the custom type for orders, which also types the cart a purchase order becomes, that has the fields
-   * `orderCustomFields` names. Undefined when no field is copied.
+   * `orderCustomFields` names.
    */
-  orderCustomTypeKey?: string;
+  orderCustomTypeKey: string;
 
   /**
-   * The custom field each purchase order attribute is copied to, such as `externalId` to `tradecentricorderid`. The
-   * fields are on the custom type `orderCustomTypeKey` names, of type String. Empty by default, so nothing is copied.
+   * The custom field each purchase order attribute is copied to, such as `externalId` to `tradeCentricOrderId`, by
+   * default. The fields are on the custom type `orderCustomTypeKey` names, of type String.
    */
   orderCustomFields: PurchaseOrderFieldMapping;
 };
@@ -147,11 +159,6 @@ export type CoreConfig = {
  */
 export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
   const variables = loadConfig(CoreEnvironmentSchema, env);
-  const orderCustomFields = parseOrderCustomFields(variables.ORDER_CUSTOM_FIELDS);
-
-  if (Object.keys(orderCustomFields).length > 0 && !variables.ORDER_CUSTOM_TYPE_KEY) {
-    throw new ErrorConfiguration(['ORDER_CUSTOM_TYPE_KEY']);
-  }
 
   return {
     port: variables.PORT,
@@ -175,7 +182,7 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
       ? splitCommaList<PurchaseOrderIssueCode>(variables.PURCHASE_ORDER_ACCEPTED_ISSUES)
       : DEFAULT_ACCEPTED_ISSUES,
     orderCustomTypeKey: variables.ORDER_CUSTOM_TYPE_KEY,
-    orderCustomFields,
+    orderCustomFields: parseOrderCustomFields(variables.ORDER_CUSTOM_FIELDS),
   };
 };
 
@@ -183,7 +190,7 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
  * The mapping a list of `attribute:field` pairs, which `CommaList` accepted, writes. A later pair replaces an earlier
  * one for the same attribute.
  */
-const parseOrderCustomFields = (list: string | undefined): PurchaseOrderFieldMapping => {
+const parseOrderCustomFields = (list: string): PurchaseOrderFieldMapping => {
   const mapping: PurchaseOrderFieldMapping = {};
 
   for (const pair of splitCommaList(list)) {

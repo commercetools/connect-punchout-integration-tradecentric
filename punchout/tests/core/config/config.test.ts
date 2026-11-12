@@ -140,13 +140,16 @@ describe('loadCoreConfig', () => {
     expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
   });
 
-  test('it should copy no purchase order attribute to a custom field by default', () => {
+  test('it should copy the order id and the session id to custom fields of a custom type by default', () => {
     // Act
     const config = testConfig();
 
     // Assert
-    expect(config.orderCustomFields).toEqual({});
-    expect(config.orderCustomTypeKey).toBeUndefined();
+    expect(config.orderCustomTypeKey).toBe('punchout-tradecentric-order-details');
+    expect(config.orderCustomFields).toEqual({
+      externalId: 'tradeCentricOrderId',
+      externalSessionId: 'tradeCentricSessionId',
+    });
   });
 
   test('it should take the mapping ORDER_CUSTOM_FIELDS lists, with the type key', () => {
@@ -176,9 +179,9 @@ describe('loadCoreConfig', () => {
     expect(act).toThrow(/ORDER_CUSTOM_FIELDS/);
   });
 
-  test('it should refuse ORDER_CUSTOM_FIELDS without ORDER_CUSTOM_TYPE_KEY', () => {
+  test('it should refuse an ORDER_CUSTOM_TYPE_KEY with characters a key cannot have', () => {
     // Act
-    const act = () => testConfig({ ORDER_CUSTOM_FIELDS: 'externalId:tradecentricorderid' });
+    const act = () => testConfig({ ORDER_CUSTOM_TYPE_KEY: 'order type' });
 
     // Assert
     expect(act).toThrow(/ORDER_CUSTOM_TYPE_KEY/);

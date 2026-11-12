@@ -3,6 +3,7 @@ import { type ByProjectKeyRequestBuilder, createApiBuilderFromCtpClient } from '
 import { ClientBuilder, type Middleware, type RetryMiddlewareOptions } from '@commercetools/ts-client';
 import { AccessTokenProvider } from '@core/clients/commercetools/access-token.provider.js';
 import { type CartApi, DefaultCartApi } from '@core/clients/commercetools/apis/cart.api.js';
+import { type CustomTypeApi, DefaultCustomTypeApi } from '@core/clients/commercetools/apis/custom-type.api.js';
 import { type CustomerApi, DefaultCustomerApi } from '@core/clients/commercetools/apis/customer.api.js';
 import { DefaultOrderApi, type OrderApi } from '@core/clients/commercetools/apis/order.api.js';
 import { DefaultSessionApi, type SessionApi } from '@core/clients/commercetools/apis/session.api.js';
@@ -25,6 +26,7 @@ export type ApiFactories = {
   customer?: (dependencies: ApiDependencies) => CustomerApi;
   cart?: (dependencies: ApiDependencies) => CartApi;
   order?: (dependencies: ApiDependencies) => OrderApi;
+  customType?: (dependencies: ApiDependencies) => CustomTypeApi;
 };
 
 export type CommercetoolsClientOpts = {
@@ -68,6 +70,7 @@ export class CommercetoolsClient {
   private customerApi: CustomerApi | undefined;
   private cartApi: CartApi | undefined;
   private orderApi: OrderApi | undefined;
+  private customTypeApi: CustomTypeApi | undefined;
   private readonly apis: ApiFactories | undefined;
 
   /**
@@ -119,6 +122,15 @@ export class CommercetoolsClient {
     this.orderApi ??= this.apis?.order?.(this.dependencies) ?? new DefaultOrderApi(this.dependencies);
 
     return this.orderApi;
+  }
+
+  /**
+   * The Custom Type API.
+   */
+  get customType(): CustomTypeApi {
+    this.customTypeApi ??= this.apis?.customType?.(this.dependencies) ?? new DefaultCustomTypeApi(this.dependencies);
+
+    return this.customTypeApi;
   }
 }
 

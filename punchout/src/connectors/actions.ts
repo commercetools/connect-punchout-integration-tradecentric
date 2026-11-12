@@ -1,5 +1,5 @@
-import type { ByProjectKeyRequestBuilder, Type, TypeDraft } from '@commercetools/platform-sdk';
-import { isCommercetoolsHttpError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
+import type { FieldDefinition, Type, TypeDraft } from '@commercetools/platform-sdk';
+import type { CustomTypeApi } from '@core/clients/commercetools/apis/custom-type.api.js';
 import { DEFAULT_ORDER_TYPE_KEY, TRADECENTRIC_ORDER_ID_FIELD } from '@tradecentric/order-custom-type.js';
 
 /**
@@ -16,7 +16,7 @@ const orderTypeDraft = (key: string): TypeDraft => ({
 /**
  * The definition of the field that keeps the TradeCentric order id.
  */
-const orderIdFieldDefinition = () => ({
+const orderIdFieldDefinition = (): FieldDefinition => ({
   name: TRADECENTRIC_ORDER_ID_FIELD,
   label: { en: 'TradeCentric order id' },
   type: { name: 'String' as const },
@@ -28,25 +28,20 @@ const orderIdFieldDefinition = () => ({
  * creates the type under the default key when the project has none. With the key of the merchant's type, it adds the
  * field to that type when the type lacks it.
  *
- * @param root the platform SDK root of the project.
+ * @param customTypeApi the Custom Type API of the project.
  * @param typeKey the key the merchant named, or undefined to manage the default type.
  * @throws Error when the type the merchant named does not exist, is not for orders, or has the field with another type.
  */
-export const ensureOrderCustomType = async (root: ByProjectKeyRequestBuilder, typeKey?: string): Promise<Type> => {
+export const ensureOrderCustomType = async (customTypeApi: CustomTypeApi, typeKey?: string): Promise<Type> => {
   const key = typeKey ?? DEFAULT_ORDER_TYPE_KEY;
-  const existing = await findType(root, key);
+  const existing = await customTypeApi.findByKey(key);
 
   if (!existing) {
     if (typeKey) {
       throw new Error(`The custom type "${typeKey}" in TRADECENTRIC_ORDER_TYPE_KEY does not exist`);
     }
 
-    return (
-      await root
-        .types()
-        .post({ body: orderTypeDraft(key) })
-        .execute()
-    ).body;
+    return customTypeApi.create(orderTypeDraft(key));
   }
 
   if (!existing.resourceTypeIds.includes('order')) {
@@ -63,31 +58,5 @@ export const ensureOrderCustomType = async (root: ByProjectKeyRequestBuilder, ty
     return existing;
   }
 
-  return (
-    await root
-      .types()
-      .withKey({ key })
-      .post({
-        body: {
-          version: existing.version,
-          actions: [{ action: 'addFieldDefinition', fieldDefinition: orderIdFieldDefinition() }],
-        },
-      })
-      .execute()
-  ).body;
-};
-
-/**
- * The custom type with a key, or undefined when the project has none.
- */
-const findType = async (root: ByProjectKeyRequestBuilder, key: string): Promise<Type | undefined> => {
-  try {
-    return (await root.types().withKey({ key }).get().execute()).body;
-  } catch (error: unknown) {
-    if (isCommercetoolsHttpError(error) && error.statusCode === 404) {
-      return undefined;
-    }
-
-    throw error;
-  }
+  return customTypeApi.addFieldDefinition(existing, orderIdFieldDefinition());
 };

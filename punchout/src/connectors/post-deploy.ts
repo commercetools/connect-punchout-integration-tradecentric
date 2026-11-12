@@ -20,7 +20,7 @@ async function postDeploy(): Promise<void> {
     correlationId: () => undefined,
   });
 
-  const type = await ensureOrderCustomType(commercetools.root, getTradeCentricConfig().orderTypeKey);
+  const type = await ensureOrderCustomType(commercetools.customType, getTradeCentricConfig().orderTypeKey);
 
   process.stdout.write(`Custom type "${type.key}" is ready\n`);
 }

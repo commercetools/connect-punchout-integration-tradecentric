@@ -2,6 +2,7 @@ import type { Money } from '@commercetools/platform-sdk';
 import { ErrorInvalidInput } from '@core/libs/errors/app.error.js';
 import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/types/punchout.type.js';
 import type { AddressDto, TradeCentricPurchaseOrderDraft } from '@tradecentric/dtos/purchase-order.dto.js';
+import { convertOrderCustomFields } from '@tradecentric/order-custom-fields.js';
 
 type TradeCentricPurchaseOrderItem = TradeCentricPurchaseOrderDraft['items'][number];
 
@@ -31,13 +32,16 @@ const SUPPLIER_AUX_ID = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(.+)$/;
 export const convertPurchaseOrder = (draft: TradeCentricPurchaseOrderDraft): PurchaseOrder => {
   const { header, details } = draft;
   const { currency } = details;
+  const externalId = String(header.order_request_id);
+  const externalSessionId = getExternalSessionId(draft);
 
   return {
-    externalId: String(header.order_request_id),
+    externalId,
     poNumber: header.po_order_id,
     type: header.po_order_type,
     cartId: getCartId(draft),
-    externalSessionId: getExternalSessionId(draft),
+    externalSessionId,
+    customFields: convertOrderCustomFields(externalId, externalSessionId),
     amount: convertMoney(details.total, currency),
     shipping: getShipping(draft),
     tax: getTax(draft),

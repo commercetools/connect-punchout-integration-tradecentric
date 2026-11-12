@@ -26,8 +26,13 @@ import type { Address, PurchaseOrder, PurchaseOrderLine } from '@core/services/t
  *
  * @param order the purchase order, with a SKU on every line.
  * @param originalCart the cart the purchase order comes from.
+ * @param custom the custom fields of the cart, which commercetools copies to the order.
  */
-export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart: Cart): CartDraft => {
+export const convertPurchaseOrderCartDraft = (
+  order: PurchaseOrder,
+  originalCart: Cart,
+  custom?: CustomFieldsDraft,
+): CartDraft => {
   const matchedLines = matchOrderLines(order, originalCart);
   const shippingMethodId = originalCart.shippingInfo?.shippingMethod?.id;
 
@@ -50,6 +55,7 @@ export const convertPurchaseOrderCartDraft = (order: PurchaseOrder, originalCart
       customLineItem ? [convertCustomLineItemDraft(line, customLineItem)] : [],
     ),
     purchaseOrderNumber: order.poNumber,
+    custom,
     origin: 'Merchant',
   };
 };
@@ -132,6 +138,22 @@ const convertCustomLineItemDraft = (line: PurchaseOrderLine, original: CustomLin
   },
   custom: convertCustomFieldsDraft(original.custom),
 });
+
+/**
+ * The custom fields a purchase order gives its cart, so the order keeps them: the text the gateway put in the purchase
+ * order, on the custom type.
+ *
+ * @param order the purchase order.
+ * @param typeKey the key of the custom type that has the fields.
+ * @returns undefined when the purchase order has no custom fields.
+ */
+export const convertPurchaseOrderCustomFields = (
+  order: PurchaseOrder,
+  typeKey: string,
+): CustomFieldsDraft | undefined =>
+  order.customFields && Object.keys(order.customFields).length > 0
+    ? { type: { typeId: 'type', key: typeKey }, fields: order.customFields }
+    : undefined;
 
 /**
  * The custom fields of a resource as a draft of the same ones, or none when it has no custom fields.

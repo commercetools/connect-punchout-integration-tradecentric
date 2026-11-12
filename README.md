@@ -127,6 +127,14 @@ When a purchase order arrives, the connector:
 - Creates the order, or lets the merchant create it with the [order hook](docs/openapi.yaml).
 - Deletes the new cart if anything fails, so the purchase order can be sent again.
 
+The custom fields of the order:
+
+- TradeCentric's `order_request_id`, which the connector calls `externalId`, identifies the purchase order, and TradeCentric requires it in every invoice, advance shipment notice and acknowledgment of that purchase order.
+- The connector keeps it in the custom field `tradeCentricOrderId` of the new cart, and commercetools copies it to the order. It also keeps the id of the punchout session, TradeCentric's `session_key`, in `tradeCentricSessionId`. Both are String fields, and the connector decides their names.
+- With an order hook, the merchant reads the fields from the new cart, which the hook receives by id, and creates the order from that cart so the fields reach the order.
+- The post-deploy script creates the custom type `ORDER_CUSTOM_TYPE_KEY` names, for orders and carts, with those two String fields. When the type exists, it adds the missing fields to it, so you can use your own order type. The type must include `order` in its resource type ids, and a field that already exists must be a String.
+- The API client needs the `manage_types` scope for this.
+
 The issues the connector looks for:
 
 - `lineItemPriceMismatch`: the buyer's company changed the price of a line.
@@ -200,6 +208,7 @@ Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
 | `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
+| `ORDER_CUSTOM_TYPE_KEY` | | Optional, `punchout-tradecentric-order-details` by default. The key of the custom type for orders that keeps the TradeCentric order id and session id, and that types the cart a purchase order becomes. The post-deploy script creates it, or adds the missing fields when it exists, so you can use your own order type. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
@@ -292,7 +301,7 @@ Your own code goes outside `core`:
 
 - `src/app.ts` creates the instances.
 - `src/server.ts` registers extra routes.
-- `src/connectors/post-deploy.ts` holds any setup in the project.
+- `src/connectors/post-deploy.ts` holds any setup in the project. It creates the custom type for the order fields, or adds the missing fields to it.
 
 ### Adding another PunchOut gateway
 

@@ -24,6 +24,12 @@ const DEFAULT_ACCEPTED_ISSUES = [
 ];
 
 /**
+ * The custom type that keeps the custom fields of a purchase order on its cart and order, when the configuration does
+ * not name another.
+ */
+const DEFAULT_ORDER_CUSTOM_TYPE_KEY = 'punchout-tradecentric-order-details';
+
+/**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
  * CTP_SESSION_URL.
  */
@@ -48,6 +54,7 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
   PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
   PURCHASE_ORDER_ACCEPTED_ISSUES: Type.Optional(CommaList(Object.values(PurchaseOrderIssueCode))),
+  ORDER_CUSTOM_TYPE_KEY: Type.String({ pattern: '^[A-Za-z0-9_-]{2,256}$', default: DEFAULT_ORDER_CUSTOM_TYPE_KEY }),
 });
 
 /**
@@ -115,6 +122,12 @@ export type CoreConfig = {
    * changed price, a changed quantity, a removed line and a missing shipping method by default.
    */
   purchaseOrderAcceptedIssues: PurchaseOrderIssueCode[];
+
+  /**
+   * The key of the custom type for orders, which also types the cart a purchase order becomes, that has the custom
+   * fields the gateway puts in the purchase order.
+   */
+  orderCustomTypeKey: string;
 };
 
 /**
@@ -147,6 +160,7 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     purchaseOrderAcceptedIssues: variables.PURCHASE_ORDER_ACCEPTED_ISSUES
       ? splitCommaList<PurchaseOrderIssueCode>(variables.PURCHASE_ORDER_ACCEPTED_ISSUES)
       : DEFAULT_ACCEPTED_ISSUES,
+    orderCustomTypeKey: variables.ORDER_CUSTOM_TYPE_KEY,
   };
 };
 

@@ -27,6 +27,10 @@ deployAs:
           description: TradeCentric API, https://connect.tradecentric.com in production or https://stage-connect.tradecentric.com in sandbox
           required: false
           default: https://connect.tradecentric.com
+        - key: ORDER_CUSTOM_TYPE_KEY
+          description: Optional. Key of the custom type for orders that keeps the TradeCentric order id and session id, in the fields tradeCentricOrderId and tradeCentricSessionId. It also types the cart a purchase order becomes. The post-deploy script creates it when it does not exist, and adds the missing fields when it does. Use the key of your own order type to add the fields to it
+          required: false
+          default: punchout-tradecentric-order-details
         - key: PURCHASE_ORDER_MAX_CART_AGE_DAYS
           description: Optional. How many days after a cart is created its purchase order can still change a price. After that, a purchase order with a changed price is refused. 60 by default. The custom field purchaseOrderMaxAgeDays of the cart replaces it for that cart
           required: false
@@ -55,4 +59,5 @@ inheritAs:
       - view_customers
       - view_business_units
       - manage_orders
+      - manage_types
       - view_published_products

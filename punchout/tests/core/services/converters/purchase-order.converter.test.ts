@@ -2,6 +2,7 @@ import {
   convertCustomLineItemMoneyAction,
   convertExternalPriceAction,
   convertPurchaseOrderCartDraft,
+  convertPurchaseOrderCustomFields,
 } from '@core/services/converters/purchase-order.converter.js';
 import { aCart, aCustomLineItem, aLineItem, aShippingInfo, money, usd } from '@tests/helpers/cart.fixtures.js';
 import { aCorePurchaseOrder, aPurchaseOrderLine } from '@tests/helpers/purchase-order.fixtures.js';
@@ -66,6 +67,18 @@ describe('convertPurchaseOrderCartDraft', () => {
         { key: 'li-2', sku: 'SKU-2', quantity: 5 },
       ],
     });
+  });
+
+  test('it should give the cart the custom fields it is given', () => {
+    // Arrange
+    const custom = { type: { typeId: 'type' as const, key: 'order-type' }, fields: { reference: '1001' } };
+    const order = aCorePurchaseOrder();
+
+    // Act
+    const draft = convertPurchaseOrderCartDraft(order, originalCart, custom);
+
+    // Assert
+    expect(draft.custom).toEqual(custom);
   });
 
   test("it should ship to and bill the purchase order's addresses", () => {
@@ -325,5 +338,39 @@ describe('convertCustomLineItemMoneyAction', () => {
       customLineItemId: 'cli-1',
       money: usd(1200),
     });
+  });
+});
+
+describe('convertPurchaseOrderCustomFields', () => {
+  test('it should give the custom fields of the purchase order on the custom type', () => {
+    // Arrange
+    const order = aCorePurchaseOrder({
+      customFields: { tradeCentricOrderId: '1001', tradeCentricSessionId: 'sess-9' },
+    });
+
+    // Act
+    const custom = convertPurchaseOrderCustomFields(order, 'order-type');
+
+    // Assert
+    expect(custom).toEqual({
+      type: { typeId: 'type', key: 'order-type' },
+      fields: { tradeCentricOrderId: '1001', tradeCentricSessionId: 'sess-9' },
+    });
+  });
+
+  test('it should give no custom fields when the purchase order has none', () => {
+    // Act
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder({ customFields: {} }), 'order-type');
+
+    // Assert
+    expect(custom).toBeUndefined();
+  });
+
+  test('it should give no custom fields when the purchase order has no custom fields attribute', () => {
+    // Act
+    const custom = convertPurchaseOrderCustomFields(aCorePurchaseOrder(), 'order-type');
+
+    // Assert
+    expect(custom).toBeUndefined();
   });
 });

@@ -126,7 +126,7 @@ export type OrderHookRequest = {
   originalCartId: string;
   cartId: string;
   issues: PurchaseOrderIssue[];
-  purchaseOrder: PurchaseOrder;
+  purchaseOrder: Omit<PurchaseOrder, 'customFields'>;
 };
 
 /**
@@ -277,6 +277,11 @@ export type PurchaseOrder = {
   externalSessionId?: string;
   type: 'new' | 'update' | 'delete';
   poNumber: string;
+  /**
+   * The text the gateway wants kept on the cart the purchase order becomes, and on its order, by the name of the custom
+   * field. The fields belong to the custom type `orderCustomTypeKey` of the configuration names.
+   */
+  customFields?: Record<string, string>;
   amount: Money;
   shipping?: Money;
   tax?: Money;

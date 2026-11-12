@@ -140,6 +140,30 @@ describe('loadCoreConfig', () => {
     expect(act).toThrow(/PURCHASE_ORDER_MAX_CART_AGE_DAYS/);
   });
 
+  test('it should keep the custom fields of a purchase order on a custom type with a default key', () => {
+    // Act
+    const config = testConfig();
+
+    // Assert
+    expect(config.orderCustomTypeKey).toBe('punchout-tradecentric-order-details');
+  });
+
+  test('it should take the custom type key ORDER_CUSTOM_TYPE_KEY names', () => {
+    // Act
+    const config = testConfig({ ORDER_CUSTOM_TYPE_KEY: 'merchant-order' });
+
+    // Assert
+    expect(config.orderCustomTypeKey).toBe('merchant-order');
+  });
+
+  test('it should refuse an ORDER_CUSTOM_TYPE_KEY with characters a key cannot have', () => {
+    // Act
+    const act = () => testConfig({ ORDER_CUSTOM_TYPE_KEY: 'order type' });
+
+    // Assert
+    expect(act).toThrow(/ORDER_CUSTOM_TYPE_KEY/);
+  });
+
   test('it should accept what does not stop the order by default, and refuse an added line and a missing address', () => {
     // Act
     const config = testConfig();

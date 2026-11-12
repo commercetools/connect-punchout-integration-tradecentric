@@ -1541,6 +1541,51 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(answer).toEqual({ orderId: 'order-1' });
   });
 
+  test('it should give the new cart the custom fields of the purchase order, on the default custom type', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = { ...anOrderPricedAt(12000), customFields: { tradeCentricOrderId: '1001' } };
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(order);
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        custom: {
+          type: { typeId: 'type', key: 'punchout-tradecentric-order-details' },
+          fields: { tradeCentricOrderId: '1001' },
+        },
+      }),
+    );
+  });
+
+  test('it should put the custom fields on the type ORDER_CUSTOM_TYPE_KEY names', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+    const order = { ...anOrderPricedAt(12000), customFields: { tradeCentricOrderId: '1001' } };
+    const config = testConfig({ ORDER_CUSTOM_TYPE_KEY: 'merchant-order' });
+
+    // Act
+    await servicePurchaseOrder(setup, config).createPurchaseOrder(order);
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({ custom: expect.objectContaining({ type: { typeId: 'type', key: 'merchant-order' } }) }),
+    );
+  });
+
+  test('it should give the new cart no custom fields when the purchase order has none', async () => {
+    // Arrange
+    const setup = purchaseOrderSetup();
+
+    // Act
+    await servicePurchaseOrder(setup).createPurchaseOrder(anOrderPricedAt(12000));
+
+    // Assert
+    expect(setup.cartApi.create).toHaveBeenCalledWith(expect.objectContaining({ custom: undefined }));
+  });
+
   test('it should take the cart age from PURCHASE_ORDER_MAX_CART_AGE_DAYS', async () => {
     // Arrange
     const setup = purchaseOrderSetup();

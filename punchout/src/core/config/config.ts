@@ -1,6 +1,27 @@
-import { GeneratedKey, IssuedSecret, Milliseconds, SecureUrl } from '@core/libs/config/env.schema.js';
+import {
+  CommaList,
+  GeneratedKey,
+  IssuedSecret,
+  Milliseconds,
+  SecureUrl,
+  splitCommaList,
+} from '@core/libs/config/env.schema.js';
 import { type Environment, loadConfig } from '@core/libs/config/load-config.js';
+import { PurchaseOrderIssueCode } from '@core/services/types/punchout.type.js';
 import Type from 'typebox';
+
+/**
+ * The purchase order issues the connector accepts without an order hook when the configuration does not list any: the
+ * ones the purchase order wins over the cart in, which are a changed price, whose limit is the original cart's age, a
+ * changed quantity and a removed line, and a missing shipping method, which does not stop the order. An added line and
+ * a missing shipping address are refused.
+ */
+const DEFAULT_ACCEPTED_ISSUES = [
+  PurchaseOrderIssueCode.LineItemPriceMismatch,
+  PurchaseOrderIssueCode.LineItemQuantityMismatch,
+  PurchaseOrderIssueCode.LineItemRemoved,
+  PurchaseOrderIssueCode.MissingShippingMethod,
+];
 
 /**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except
@@ -26,6 +47,7 @@ const CoreEnvironmentSchema = Type.Object({
   MERCHANT_ORDER_HOOK_URL: Type.Optional(SecureUrl()),
   MERCHANT_TIMEOUT_MS: Milliseconds(30_000),
   PURCHASE_ORDER_MAX_CART_AGE_DAYS: Type.Integer({ minimum: 1, default: 60 }),
+  PURCHASE_ORDER_ACCEPTED_ISSUES: Type.Optional(CommaList(Object.values(PurchaseOrderIssueCode))),
 });
 
 /**
@@ -87,6 +109,12 @@ export type CoreConfig = {
    * refused when a price has changed after that. The cart's custom field `purchaseOrderMaxAgeDays` replaces it.
    */
   purchaseOrderMaxCartAgeDays: number;
+
+  /**
+   * The issues the connector accepts on a purchase order when there is no order hook. Any other issue refuses it. A
+   * changed price, a changed quantity, a removed line and a missing shipping method by default.
+   */
+  purchaseOrderAcceptedIssues: PurchaseOrderIssueCode[];
 };
 
 /**
@@ -116,6 +144,9 @@ export const loadCoreConfig = (env: Environment = process.env): CoreConfig => {
     merchantOrderHookUrl: variables.MERCHANT_ORDER_HOOK_URL,
     merchantTimeoutMs: variables.MERCHANT_TIMEOUT_MS,
     purchaseOrderMaxCartAgeDays: variables.PURCHASE_ORDER_MAX_CART_AGE_DAYS,
+    purchaseOrderAcceptedIssues: variables.PURCHASE_ORDER_ACCEPTED_ISSUES
+      ? splitCommaList<PurchaseOrderIssueCode>(variables.PURCHASE_ORDER_ACCEPTED_ISSUES)
+      : DEFAULT_ACCEPTED_ISSUES,
   };
 };
 

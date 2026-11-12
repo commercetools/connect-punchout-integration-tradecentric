@@ -15,9 +15,10 @@ describe('convertPurchaseOrder', () => {
       poNumber: 'PO-123',
       type: 'new',
       cartId: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff',
+      externalSessionId: 'abcde12345fghij',
       amount: { centAmount: 14209, currencyCode: 'USD' },
-      shipping: { price: { centAmount: 1009, currencyCode: 'USD' } },
-      tax: { price: { centAmount: 864, currencyCode: 'USD' } },
+      shipping: { centAmount: 1009, currencyCode: 'USD' },
+      tax: { centAmount: 864, currencyCode: 'USD' },
       shippingAddress: {
         id: 'TN.04',
         name: 'Test Corp. - Nashville Branch',
@@ -44,13 +45,85 @@ describe('convertPurchaseOrder', () => {
           quantity: 3,
           lineItemId: 'li-1',
           unitPrice: { centAmount: 4115, currencyCode: 'USD' },
-          externalSessionId: 'abcde12345fghij',
           requestedDeliveryDate: '2022-12-25',
           comments: 'Please ship complete',
-          product: { sku: '45L017', description: 'Low Arc Kitchen Faucet', unitOfMeasure: 'EA' },
+          sku: '45L017',
         },
       ],
     });
+  });
+
+  test('it should take the external session id from the first line that has one', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+    const [item] = request.items;
+    request.items = [
+      { ...item, line_number: '101', session_key: undefined },
+      { ...item, line_number: '102', session_key: 'first-session' },
+      { ...item, line_number: '103', session_key: 'second-session' },
+    ] as typeof request.items;
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.externalSessionId).toBe('first-session');
+    expect(order.lineItems[0]).not.toHaveProperty('externalSessionId');
+  });
+
+  test('it should leave the external session id out when no line has one', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+    request.items = request.items.map((item) => ({ ...item, session_key: undefined })) as typeof request.items;
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.externalSessionId).toBeUndefined();
+  });
+
+  test('it should get the cart from the first line that has a supplier auxiliary id, even when the first line has none', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+    const [item] = request.items;
+    request.items = [
+      { ...item, line_number: '101', supplier_aux_id: undefined },
+      { ...item, line_number: '102', supplier_aux_id: 'a-line-the-buyer-added' },
+      { ...item, line_number: '103', supplier_aux_id: 'a1b2c3d4-e5f6-4711-8899-aabbccddeeff.li-1' },
+    ] as typeof request.items;
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.cartId).toBe('a1b2c3d4-e5f6-4711-8899-aabbccddeeff');
+  });
+
+  test('it should keep the rest of the extra data of a line as its additional data', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+    const [item] = request.items;
+    const extraData = { requested_delivery_date: '2022-12-25', cost_center: 'CC-7', gift: true };
+    request.items = [{ ...item, extra_data: extraData }] as typeof request.items;
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.lineItems[0]?.requestedDeliveryDate).toBe('2022-12-25');
+    expect(order.lineItems[0]?.additionalData).toEqual({ cost_center: 'CC-7', gift: true });
+  });
+
+  test('it should leave the additional data of a line out when the extra data has nothing else', () => {
+    // Arrange
+    const request = aPurchaseOrder();
+
+    // Act
+    const order = convertPurchaseOrder(request);
+
+    // Assert
+    expect(order.lineItems[0]?.additionalData).toBeUndefined();
   });
 
   test('it should get the cart and the cart line of each line from its supplier auxiliary id', () => {
@@ -120,7 +193,7 @@ describe('convertPurchaseOrder', () => {
 
     // Assert
     expect(order.amount).toEqual({ centAmount: 1400, currencyCode: 'JPY' });
-    expect(order.shipping?.price).toEqual({ centAmount: 300, currencyCode: 'JPY' });
+    expect(order.shipping).toEqual({ centAmount: 300, currencyCode: 'JPY' });
     expect(order.lineItems[0]?.unitPrice).toEqual({ centAmount: 466, currencyCode: 'JPY' });
   });
 

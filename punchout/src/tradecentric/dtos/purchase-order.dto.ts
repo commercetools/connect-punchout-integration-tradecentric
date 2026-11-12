@@ -54,7 +54,9 @@ export const TradeCentricPurchaseOrderDraft = Type.Object({
       comments: Type.Optional(LongText()),
       session_key: Type.Optional(Text()),
       cart_position: Type.Optional(Type.Number()),
-      extra_data: Type.Optional(Type.Object({ requested_delivery_date: Type.Optional(Text()) })),
+      extra_data: Type.Optional(
+        Type.Object({ requested_delivery_date: Type.Optional(Text()) }, { additionalProperties: Type.Unknown() }),
+      ),
     }),
     { minItems: 1, maxItems: MAX_LINES },
   ),

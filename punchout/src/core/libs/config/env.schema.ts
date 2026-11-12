@@ -26,6 +26,23 @@ export const GeneratedKey = () => Type.String({ pattern: GENERATED_KEY });
 export const IssuedSecret = () => Type.String({ pattern: '^\\S+$' });
 
 /**
+ * A list of values separated by commas, each one of the allowed values. Spaces around the commas are ignored.
+ *
+ * @param values the values the list can hold.
+ */
+export const CommaList = (values: readonly string[]) => {
+  const value = `(${values.join('|')})`;
+
+  return Type.String({ pattern: `^\\s*${value}(\\s*,\\s*${value})*\\s*$` });
+};
+
+/**
+ * The values of a list `CommaList` accepted, in order.
+ */
+export const splitCommaList = <T extends string>(list: string | undefined): T[] =>
+  list === undefined ? [] : (list.split(',').map((value) => value.trim()) as T[]);
+
+/**
  * A whole number of milliseconds between 1 and 60 seconds.
  */
 export const Milliseconds = (defaultValue: number) =>

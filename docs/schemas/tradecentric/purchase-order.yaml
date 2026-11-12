@@ -106,6 +106,7 @@ properties:
           type: number
         extra_data:
           type: object
+          additionalProperties: true
           properties:
             requested_delivery_date:
               type: string

@@ -1,5 +1,5 @@
 type: object
-required: [originalCartId, cartId, purchaseOrder]
+required: [originalCartId, cartId, issues, purchaseOrder]
 properties:
   originalCartId:
     type: string
@@ -9,6 +9,44 @@ properties:
     description: |
       The new cart built from the purchase order, with `purchaseOrderNumber` set and the prices of the purchase
       order.
+  issues:
+    type: array
+    description: Every issue the connector detected with the purchase order. Empty when it detected none.
+    items:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - lineItemPriceMismatch
+            - lineItemQuantityMismatch
+            - lineItemRemoved
+            - lineItemAdded
+            - missingShippingAddress
+            - missingShippingMethod
+          description: |
+            `lineItemPriceMismatch`: the purchase order gives a unit price that is not the one commercetools gives the
+            line. `lineItemQuantityMismatch`: the purchase order keeps a line of the original cart with another
+            quantity. `lineItemRemoved`: the purchase order has no line for a line of the original cart.
+            `lineItemAdded`: the purchase order has a line that is no line of the original cart, so commercetools
+            prices it from its SKU. `missingShippingAddress`: neither the purchase order nor the original cart has a
+            shipping address, so commercetools cannot tax the cart. `missingShippingMethod`: the original cart has no
+            shipping method.
+        lineItemIds:
+          type: array
+          items:
+            type: string
+          description: |
+            The ids of the lines of the original cart the issue is about, for `lineItemPriceMismatch`,
+            `lineItemQuantityMismatch` and `lineItemRemoved`.
+        externalLineNumbers:
+          type: array
+          items:
+            type: string
+          description: |
+            The line numbers of the purchase order lines the issue is about, for `lineItemAdded`, which has no line of
+            the original cart.
   purchaseOrder:
     type: object
     required: [externalId, poNumber, type, amount, lineItems]
@@ -26,23 +64,20 @@ properties:
       cartId:
         type: string
         description: The transferred cart the lines come from. Missing when no line kept the id of a cart line.
+      externalSessionId:
+        type: string
+        description: |
+          TradeCentric's own reference for the punchout session the purchase order comes from, the `externalSessionId`
+          of that session. Missing when no line carries it.
       amount:
         description: What the purchase order totals.
         $ref: '../merchant/money.yaml'
       shipping:
-        type: object
-        required: [price]
         description: The net shipping the buyer's system charges. Missing when TradeCentric sends none.
-        properties:
-          price:
-            $ref: '../merchant/money.yaml'
+        $ref: '../merchant/money.yaml'
       tax:
-        type: object
-        required: [price]
         description: The tax the buyer's system charges. Missing when TradeCentric sends none.
-        properties:
-          price:
-            $ref: '../merchant/money.yaml'
+        $ref: '../merchant/money.yaml'
       shippingAddress:
         $ref: '../merchant/address.yaml'
       billingAddress:
@@ -51,9 +86,11 @@ properties:
         type: array
         items:
           type: object
-          required: [externalLineNumber, quantity, product]
+          required: [externalLineNumber, sku, quantity]
           properties:
             externalLineNumber:
+              type: string
+            sku:
               type: string
             quantity:
               type: number
@@ -65,19 +102,13 @@ properties:
             unitPrice:
               description: The net price of one unit.
               $ref: '../merchant/money.yaml'
-            externalSessionId:
-              type: string
             requestedDeliveryDate:
               type: string
             comments:
               type: string
-            product:
+            additionalData:
               type: object
-              required: [sku]
-              properties:
-                sku:
-                  type: string
-                description:
-                  type: string
-                unitOfMeasure:
-                  type: string
+              additionalProperties: true
+              description: |
+                Anything else the gateway sent in the `extra_data` of this line besides the requested delivery date,
+                kept as it arrived. Missing when it sent nothing else.

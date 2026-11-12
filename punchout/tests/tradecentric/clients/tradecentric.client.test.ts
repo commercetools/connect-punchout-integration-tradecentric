@@ -1,6 +1,7 @@
-import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
+import { ErrorBadGateway, ErrorGeneral } from '@core/libs/errors/app.error.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
 import type { ReturnCartRequest } from '@tradecentric/clients/types/return-cart.type.js';
+import { TradeCentricRefusalError } from '@tradecentric/errors/tradecentric-refusal.error.js';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 
@@ -74,7 +75,7 @@ describe('TradeCentricClient.sendReturnCart', () => {
     expect(bodies[0]).toHaveProperty(['body', 'items', 0, 'classdomain'], null);
   });
 
-  test('it should fail as a bad gateway when TradeCentric fails', async () => {
+  test('it should fail as a general error when TradeCentric fails', async () => {
     // Arrange
     server.use(http.post(RETURN_URL, () => HttpResponse.json({ message: 'boom' }, { status: 500 })));
 
@@ -82,7 +83,75 @@ describe('TradeCentricClient.sendReturnCart', () => {
     const act = client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
 
     // Assert
-    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+    await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
+  });
+
+  test('it should send the return cart again when TradeCentric answers 503', async () => {
+    // Arrange
+    let calls = 0;
+    server.use(
+      http.post(RETURN_URL, () => {
+        calls++;
+
+        return calls < 3
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json({ redirect_url: 'https://connect.tradecentric.com/return' });
+      }),
+    );
+    const tradeCentric = new TradeCentricClient({
+      apiUrl: 'https://connect.tradecentric.com/',
+      timeoutMs: 1_000,
+      retry: { sleep: async () => undefined },
+    });
+
+    // Act
+    const answer = await tradeCentric.sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
+
+    // Assert
+    expect(answer).toEqual({ redirect_url: 'https://connect.tradecentric.com/return' });
+    expect(calls).toBe(3);
+  });
+
+  test('it should fail as a general error when TradeCentric keeps answering 503', async () => {
+    // Arrange
+    server.use(http.post(RETURN_URL, () => new HttpResponse(null, { status: 503 })));
+    const tradeCentric = new TradeCentricClient({
+      apiUrl: 'https://connect.tradecentric.com/',
+      timeoutMs: 1_000,
+      retry: { maxRetries: 2, sleep: async () => undefined },
+    });
+
+    // Act
+    const act = tradeCentric.sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
+  });
+
+  test('it should fail as a refusal with the status and the body when TradeCentric answers a 4xx', async () => {
+    // Arrange
+    server.use(http.post(RETURN_URL, () => HttpResponse.json({ message: 'Request is not valid' }, { status: 400 })));
+
+    // Act
+    const act = client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({
+      status: 400,
+      body: { message: 'Request is not valid' },
+    });
+    await expect(act).rejects.toBeInstanceOf(TradeCentricRefusalError);
+  });
+
+  test('it should keep a 4xx body that is not JSON as text', async () => {
+    // Arrange
+    server.use(http.post(RETURN_URL, () => new HttpResponse('nope', { status: 422 })));
+
+    // Act
+    const act = client().sendReturnCart(EXTERNAL_SESSION_ID, returnCart);
+
+    // Assert
+    await expect(act).rejects.toMatchObject({ status: 422, body: 'nope' });
   });
 
   test('it should fail as a bad gateway when TradeCentric cannot be reached', async () => {

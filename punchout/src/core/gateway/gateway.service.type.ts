@@ -9,7 +9,9 @@ export interface PunchoutGatewayService {
   /**
    * Sends a transferred cart back to the gateway and answers where it wants the browser sent.
    *
-   * @throws ErrorBadGateway when the gateway refuses or fails.
+   * @throws AppError when the gateway refuses the cart, with the code the gateway gives it.
+   * @throws ErrorBadGateway when the gateway cannot be reached.
+   * @throws ErrorGeneral when the gateway fails.
    */
   sendCart(session: PunchoutSession, cart: PunchoutCart): Promise<PunchoutCartResult>;
 }

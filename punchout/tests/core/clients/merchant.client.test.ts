@@ -16,6 +16,55 @@ const client = () =>
   new MerchantClient({ hmacKey: 'hmac-key', timeoutMs: 1_000, correlationId: () => 'corr-1', now: () => 1_700_000 });
 
 describe('MerchantClient.post', () => {
+  test('it should send the call again with the same signature and correlation id when the merchant answers 503', async () => {
+    // Arrange
+    const requests: Request[] = [];
+    server.use(
+      http.post(HOOK_URL, ({ request }) => {
+        requests.push(request.clone());
+
+        return requests.length < 2
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json({ orderId: 'order-1' });
+      }),
+    );
+    const merchantClient = new MerchantClient({
+      hmacKey: 'hmac-key',
+      timeoutMs: 1_000,
+      correlationId: () => 'corr-1',
+      now: () => 1_700_000,
+      retry: { sleep: async () => undefined },
+    });
+
+    // Act
+    const answer = await merchantClient.post<{ orderId: string }>(HOOK_URL, { poNumber: 'PO-1' });
+
+    // Assert
+    expect(answer).toEqual({ orderId: 'order-1' });
+    expect(requests).toHaveLength(2);
+    expect((requests[1] as Request).headers.get(SIGNATURE_HEADER)).toBe(
+      (requests[0] as Request).headers.get(SIGNATURE_HEADER),
+    );
+    expect((requests[1] as Request).headers.get('x-correlation-id')).toBe('corr-1');
+  });
+
+  test('it should fail as a bad gateway when the merchant keeps answering 503', async () => {
+    // Arrange
+    server.use(http.post(HOOK_URL, () => new HttpResponse(null, { status: 503 })));
+    const merchantClient = new MerchantClient({
+      hmacKey: 'hmac-key',
+      timeoutMs: 1_000,
+      correlationId: () => 'corr-1',
+      retry: { maxRetries: 2, sleep: async () => undefined },
+    });
+
+    // Act
+    const act = merchantClient.post(HOOK_URL, { poNumber: 'PO-1' });
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorBadGateway);
+  });
+
   test('it should generate a correlation id when there is none to carry', async () => {
     // Arrange
     const requests: Request[] = [];

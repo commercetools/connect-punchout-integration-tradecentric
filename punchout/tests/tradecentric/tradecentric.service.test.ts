@@ -1,10 +1,11 @@
-import { ErrorInvalidInput, ErrorInvalidOperation, ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { ErrorGeneral, ErrorInvalidInput, ErrorInvalidOperation, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import type { PunchoutCart } from '@core/services/types/punchout.type.js';
 import { aPunchoutService } from '@tests/helpers/server.helper.js';
 import { aPurchaseOrder, aSandboxSetupRequest } from '@tests/helpers/tradecentric.fixtures.js';
 import { TradeCentricClient } from '@tradecentric/clients/tradecentric.client.js';
 import { TradeCentricPunchoutSessionDraft } from '@tradecentric/dtos/setup-request.dto.js';
 import { ErrorCreatePunchoutSession } from '@tradecentric/errors/create-punchout-session.error.js';
+import { TradeCentricRefusalError } from '@tradecentric/errors/tradecentric-refusal.error.js';
 import { TradeCentricService } from '@tradecentric/tradecentric.service.js';
 import { Value } from 'typebox/value';
 
@@ -213,5 +214,30 @@ describe('TradeCentricService.sendCart', () => {
     expect(answer).toEqual({
       redirectUrl: 'https://connect.tradecentric.com/gateway/link/return/id/ABCD1234efg567?redirect=1',
     });
+  });
+
+  test('it should let the refusal of TradeCentric through as it is', async () => {
+    // Arrange
+    const { client, service: tradecentric } = service();
+    const refusal = new TradeCentricRefusalError(400, { message: 'Request is not valid' });
+    vi.spyOn(client, 'sendReturnCart').mockRejectedValue(refusal);
+
+    // Act
+    const act = tradecentric.sendCart(session, cart);
+
+    // Assert
+    await expect(act).rejects.toBe(refusal);
+  });
+
+  test('it should let the failure of TradeCentric through as a general error', async () => {
+    // Arrange
+    const { client, service: tradecentric } = service();
+    vi.spyOn(client, 'sendReturnCart').mockRejectedValue(new ErrorGeneral('There was a problem with TradeCentric'));
+
+    // Act
+    const act = tradecentric.sendCart(session, cart);
+
+    // Assert
+    await expect(act).rejects.toBeInstanceOf(ErrorGeneral);
   });
 });

@@ -84,6 +84,10 @@ export class TradeCentricService implements PunchoutGatewayService {
 
   /**
    * Posts the cart as TradeCentric's return cart to the session's return path and answers TradeCentric's redirect URL.
+   *
+   * @throws TradeCentricRefusalError, answered as a TradeCentricRefusal, when TradeCentric refuses the cart with a 4xx.
+   * @throws ErrorBadGateway when TradeCentric cannot be reached.
+   * @throws ErrorGeneral when TradeCentric fails.
    */
   async sendCart(session: PunchoutSession, cart: PunchoutCart): Promise<PunchoutCartResult> {
     const returnCart = convertReturnCart(cart);

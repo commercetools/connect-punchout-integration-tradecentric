@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MerchantRefusalError } from '@core/clients/errors/merchant-refusal.error.js';
 import { ErrorBadGateway } from '@core/libs/errors/app.error.js';
 import { CORRELATION_ID_HEADER } from '@core/libs/fastify/context/correlation-id.plugin.js';
+import { fetchWithRetry, type RetryOpts } from '@core/libs/http/fetch-with-retry.js';
 import { SIGNATURE_HEADER, signBody } from '@core/libs/security/authentication/hmac.js';
 
 /**
@@ -22,6 +23,10 @@ export type MerchantClientOpts = {
    * Current time in milliseconds.
    */
   now?: () => number;
+  /**
+   * How a call is sent again when the merchant answers 503. The defaults of `RetryOpts` when left out.
+   */
+  retry?: RetryOpts;
 };
 
 /**
@@ -34,41 +39,48 @@ export class MerchantClient {
   private readonly timeoutMs: number;
   private readonly correlationId: () => string | undefined;
   private readonly now: () => number;
+  private readonly retry: RetryOpts | undefined;
 
   /**
-   * @param opts the HMAC key and how long to wait for the merchant.
+   * @param opts the HMAC key, how long to wait for the merchant and how to retry a 503.
    */
   constructor(opts: MerchantClientOpts) {
     this.hmacKey = opts.hmacKey;
     this.timeoutMs = opts.timeoutMs;
     this.correlationId = opts.correlationId;
     this.now = opts.now ?? Date.now;
+    this.retry = opts.retry;
   }
 
   /**
-   * Posts a payload to a merchant endpoint and answers its JSON reply.
+   * Posts a payload to a merchant endpoint and answers its JSON reply. A 503 is sent again with an exponential backoff,
+   * always with the same signature and correlation id.
    *
    * @param url the merchant endpoint, from the configuration.
    * @param payload the request body.
    * @throws MerchantRefusalError with the status and the body when it refuses with a 4xx other than 401, 403, 404 and
    * 405.
-   * @throws ErrorBadGateway when the merchant fails, does not accept the call (401, 403, 404 or 405), times out, cannot
-   * be reached or answers something that is not JSON.
+   * @throws ErrorBadGateway when the merchant fails, still answers 503 after the retries, does not accept the call (401,
+   * 403, 404 or 405), times out, cannot be reached or answers something that is not JSON.
    */
   async post<T>(url: string, payload: unknown): Promise<T> {
     const body = JSON.stringify(payload);
     const timestamp = Math.floor(this.now() / 1000);
     const correlationId = this.correlationId() ?? randomUUID();
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        [SIGNATURE_HEADER]: signBody(body, this.hmacKey, timestamp),
-        [CORRELATION_ID_HEADER]: correlationId,
+    const response = await fetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [SIGNATURE_HEADER]: signBody(body, this.hmacKey, timestamp),
+          [CORRELATION_ID_HEADER]: correlationId,
+        },
+        body,
       },
-      body,
-      signal: AbortSignal.timeout(this.timeoutMs),
-    }).catch((error: unknown) => {
+      this.timeoutMs,
+      this.retry,
+    ).catch((error: unknown) => {
       throw this.convertTransportError(error, 'The merchant could not be reached', url);
     });
 

@@ -1,6 +1,7 @@
 {
   "name": "punchout-tools",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Dependency-free scripts to manage the connector. Run them from tools/ with Node 24: npm run <command>",
   "engines": {

@@ -27,7 +27,7 @@ const DEFAULT_ACCEPTED_ISSUES = [
  * The custom type that keeps the custom fields of a purchase order on its cart and order, when the configuration does
  * not name another.
  */
-const DEFAULT_ORDER_CUSTOM_TYPE_KEY = 'punchout-tradecentric-order-details';
+const DEFAULT_ORDER_CUSTOM_TYPE_KEY = 'punchout-gateway-order-details';
 
 /**
  * The environment variables every connector built from the template reads. Connect provides the CTP_* variables except

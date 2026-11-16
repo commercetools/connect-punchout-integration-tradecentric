@@ -10,3 +10,4 @@ coverage
 .vscode
 .DS_Store
 redoc-static.html
+docs/api.html

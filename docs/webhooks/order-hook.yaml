@@ -5,33 +5,16 @@ post:
     - hookSignature: []
   summary: Order hook
   description: |
-    Configured with `MERCHANT_ORDER_HOOK_URL`. The connector calls it for every purchase order, once the new cart is
-    ready, and the merchant creates the order.
+    Configured with `MERCHANT_ORDER_HOOK_URL`. The connector calls it for every new purchase order, so that the
+    merchant creates the order instead of the connector. 
 
-    Use it for the merchant's own rules, such as stock, credit limits or contract prices, which the connector cannot
-    know.
+    Use it for the merchant's own rules, which the connector cannot know, such as stock checks or credit limits.
 
-    What the hook receives:
+    **What the hook receives**
 
-    - The ids of the original cart and of the new cart, built from the purchase order with its prices.
-    - The list of issues the connector found, empty when it found none.
-    - The purchase order.
-
-    What the hook can do:
-
-    - Create the order, with its own order number, and answer it. The connector answers its number to TradeCentric.
-    - Change the new cart first, for example to set a missing shipping address or shipping method. For this and for
-      creating the order, the merchant uses its own commercetools API client.
-    - Refuse the purchase order with a message, with a `4xx` answer.
-
-    The connector refuses nothing because of an issue when there is a hook. The merchant decides what a changed
-    price or quantity, a removed line or an added line means for its business.
-
-    If the hook refuses or fails, the connector deletes the new cart, so the purchase order can be sent again.
-
-    **Default** when not configured: the connector refuses the purchase order for any issue not listed in
-    `PURCHASE_ORDER_ACCEPTED_ISSUES`, and otherwise creates the order from the new cart with no changes, numbered by
-    commercetools.
+    - The original cart, and the new cart built from the purchase order with its prices.
+    - The issues the connector found, empty when it found none.
+    - The purchase order received from TradeCentric.
   requestBody:
     required: true
     content:

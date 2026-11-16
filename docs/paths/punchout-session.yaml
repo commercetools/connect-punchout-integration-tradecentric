@@ -6,7 +6,7 @@ get:
     The merchant site calls it when the requisitioner's browser arrives at the start URL,
     to sign the buyer in as the commercetools customer and show itself in punchout mode.
   security:
-    - merchantKey: []
+    - merchantApikey: []
   parameters:
     - $ref: '../parameters/session-id.yaml'
   responses:

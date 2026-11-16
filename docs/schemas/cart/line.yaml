@@ -2,14 +2,22 @@ type: object
 additionalProperties: false
 required: [id]
 description: |
-  The line is a line item or a custom line item of the cart. Whatever the cart holds is turned into a plain value: an
-  enum gives its key, a localized text its value in the line's locale, a number or a boolean becomes text, a list gives
-  its first usable element, and empty text counts as nothing.
+  The line is a line item or a custom line item of the cart.
 
-  A line item reads its defaults from its variant attributes, which must exist in the product type of its product and
-  have a value on the variant. A custom line item has no variant, so its defaults are
-  custom fields of the line itself, named like the attribute. A merchant that wants them needs a custom type for custom
-  line items with those fields.
+  **Values.** Whatever the cart holds is turned into a plain value:
+
+  - An enum gives its key.
+  - A localized text gives its value in the line's locale.
+  - A number becomes text.
+  - A list gives its first usable element.
+  - Empty text counts as nothing.
+
+  **Defaults.**
+
+  - A line item reads them from its variant attributes, which must exist in the product type of its product and have
+    a value on the variant.
+  - A custom line item has no variant, so it reads custom fields of the line itself, named like the attribute. The
+    merchant needs a custom type for custom line items with those fields.
 properties:
   id:
     type: string
@@ -19,8 +27,7 @@ properties:
     type: integer
     minimum: 0
     description: |
-      Sent to TradeCentric as `items[].data.lead_time`. It is a field of the line rather than of the product because
-      it depends on the address and the stock.
+      It is a field of the line rather than of the product, because it depends on the address and the stock.
 
       **Default:** the custom field `leadTimeDays` of the line, otherwise left out. It must be a number of days that
       is not negative, and anything else counts as nothing.
@@ -33,46 +40,34 @@ properties:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].description`.
+          **Default:** the line's `name`, or the SKU when the name has no value in any locale.
 
-          **Default:** the line's `name` in the line's locale. The locale is the cart's locale when the name has a
-          value in it, otherwise the first English locale (`en` or `en-*`) that has one, otherwise the first locale
-          that has one. That locale is also sent to TradeCentric as `items[].language`. A name with no value in any
-          locale falls back to the SKU.
+          The locale is the first of these that has a value: the cart's locale, an English locale (`en` or `en-*`),
+          any locale. It is also the language of the line.
       unitOfMeasure:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].uom`.
-
           **Default:** the variant attribute `unitOfMeasure` (the custom field of a custom line item) → `EA`.
       classification:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].classification`.
-
           **Default:** the variant attribute `classification` (the custom field of a custom line item), otherwise sent
           as `null`.
       classificationScheme:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].classdomain`.
-
           **Default:** the variant attribute `classificationScheme` (the custom field of a custom line item), otherwise
           sent as `null`.
       manufacturerName:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].data.manufacturer`.
-
           **Default:** the variant attribute `manufacturerName`, otherwise left out.
       manufacturerPartNumber:
         type: string
         minLength: 1
         description: |
-          Sent to TradeCentric as `items[].data.manufacturer_id`.
-
           **Default:** the variant attribute `manufacturerPartNumber`, otherwise left out.

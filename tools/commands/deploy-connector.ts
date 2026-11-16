@@ -102,9 +102,7 @@ const main = async (): Promise<void> => {
  * @returns the env file with the deployment's configuration, `punchout/.env` by default or a path relative to the
  * working directory.
  */
-export const readArguments = (
-  args: string[] = process.argv.slice(2),
-): { envFilePath: string } => {
+export const readArguments = (args: string[] = process.argv.slice(2)): { envFilePath: string } => {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,

@@ -67,22 +67,36 @@ const buildDeployment = (overrides: Partial<Deployment> = {}): Deployment => ({
 });
 
 describe('readArguments', () => {
-  test('it should read the configuration from punchout/.env and wait 900 seconds by default', () => {
+  test('it should read the configuration from punchout/.env by default', () => {
     // Act
     const args = readArguments([]);
 
     // Assert
-    assert.equal(args.timeoutSeconds, 900);
     assert.equal(args.envFilePath, join(import.meta.dirname, '..', '..', '..', 'punchout', '.env'));
   });
 
   test('it should read the configuration from the env file it is given, relative to the working directory', () => {
     // Act
-    const args = readArguments(['--env-file', '../punchout/.env.connect', '--timeout', '60']);
+    const args = readArguments(['--env-file', '../punchout/.env.connect']);
 
     // Assert
-    assert.equal(args.timeoutSeconds, 60);
     assert.equal(args.envFilePath, resolve(process.cwd(), '../punchout/.env.connect'));
+  });
+
+  test('it should read the env file from the first argument without a name', () => {
+    // Act
+    const args = readArguments(['../punchout/.env.connect']);
+
+    // Assert
+    assert.equal(args.envFilePath, resolve(process.cwd(), '../punchout/.env.connect'));
+  });
+
+  test('it should prefer --env-file over the argument without a name', () => {
+    // Act
+    const args = readArguments(['../punchout/.env.one', '--env-file', '../punchout/.env.two']);
+
+    // Assert
+    assert.equal(args.envFilePath, resolve(process.cwd(), '../punchout/.env.two'));
   });
 });
 

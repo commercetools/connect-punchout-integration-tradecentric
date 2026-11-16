@@ -26,13 +26,15 @@ properties:
             - missingShippingAddress
             - missingShippingMethod
           description: |
-            `lineItemPriceMismatch`: the purchase order gives a unit price that is not the one commercetools gives the
-            line. `lineItemQuantityMismatch`: the purchase order keeps a line of the original cart with another
-            quantity. `lineItemRemoved`: the purchase order has no line for a line of the original cart.
-            `lineItemAdded`: the purchase order has a line that is no line of the original cart, so commercetools
-            prices it from its SKU. `missingShippingAddress`: neither the purchase order nor the original cart has a
-            shipping address, so commercetools cannot tax the cart. `missingShippingMethod`: the original cart has no
-            shipping method.
+            - `lineItemPriceMismatch`: the purchase order gives a unit price that is not the one commercetools gives
+              the line.
+            - `lineItemQuantityMismatch`: the purchase order keeps a line of the original cart with another quantity.
+            - `lineItemRemoved`: the purchase order has no line for a line of the original cart.
+            - `lineItemAdded`: the purchase order has a line that is no line of the original cart, so commercetools
+              prices it from its SKU.
+            - `missingShippingAddress`: neither the purchase order nor the original cart has a shipping address, so
+              commercetools cannot tax the cart.
+            - `missingShippingMethod`: the original cart has no shipping method.
         lineItemIds:
           type: array
           items:

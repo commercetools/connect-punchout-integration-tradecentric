@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
   type ConnectorSettings,
   createOrUpdateConnector,
+  readArguments,
   requestPreviewBuild,
   waitUntilPreviewable,
 } from '../../commands/create-connector.ts';
@@ -131,5 +132,23 @@ describe('waitUntilPreviewable', () => {
       waitUntilPreviewable(api, 'punchout-tradecentric', { intervalMs: 5, timeoutMs: 20 }),
       /still pending/,
     );
+  });
+});
+
+describe('readArguments', () => {
+  test('uses latest when there are no arguments', () => {
+    assert.deepEqual(readArguments([]), { tag: 'latest' });
+  });
+
+  test('reads the tag from the first argument without a name', () => {
+    assert.deepEqual(readArguments(['v0.1.0']), { tag: 'v0.1.0' });
+  });
+
+  test('reads the tag from --tag', () => {
+    assert.deepEqual(readArguments(['--tag', 'v0.2.0']), { tag: 'v0.2.0' });
+  });
+
+  test('prefers --tag over the argument without a name', () => {
+    assert.equal(readArguments(['v0.1.0', '--tag', 'v0.2.0']).tag, 'v0.2.0');
   });
 });

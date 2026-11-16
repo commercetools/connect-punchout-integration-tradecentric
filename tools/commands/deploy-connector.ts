@@ -20,13 +20,14 @@ import { readEnvFile } from '../helpers/env-file.ts';
  * tag, configured with the values of an env file, `punchout/.env` by default, and waits until Connect reports it
  * deployed.
  *
- * Usage: npm run deploy-connector -- [--env-file <path>] [--timeout <seconds>]
+ * Usage: npm run deploy-connector [<env file>]
  */
 
 const APPLICATION_NAME = 'punchout';
 const CONNECT_YAML_PATH = join(import.meta.dirname, '..', '..', 'connect.yaml');
 const SERVICE_ENV_PATH = join(import.meta.dirname, '..', '..', 'punchout', '.env');
 const POLL_INTERVAL_MS = 10_000;
+const WAIT_TIMEOUT_MS = 900_000;
 
 /**
  * One configuration value of a deployment, as the Connect API takes it.
@@ -56,7 +57,7 @@ export type DeploymentSettings = {
  * Runs the command.
  */
 const main = async (): Promise<void> => {
-  const { envFilePath, timeoutSeconds } = readArguments();
+  const { envFilePath } = readArguments();
   const config = readToolsConfig([
     'CONNECT_REGION',
     'CONNECT_PROJECT_KEY',
@@ -87,35 +88,33 @@ const main = async (): Promise<void> => {
   await installOrRedeploy(api, connector, settings);
   const deployment = await waitUntilDeployed(api, settings, {
     intervalMs: POLL_INTERVAL_MS,
-    timeoutMs: timeoutSeconds * 1000,
+    timeoutMs: WAIT_TIMEOUT_MS,
   });
 
   printDeployment(deployment);
 };
 
 /**
- * Reads the command-line arguments.
+ * Reads the command-line arguments. The env file can be given as the first argument without a name, so
+ * `npm run deploy-connector ../punchout/.env.staging` works without the `--` that npm needs before named options.
  *
  * @param args the arguments, without node and the script.
  * @returns the env file with the deployment's configuration, `punchout/.env` by default or a path relative to the
- * working directory, and how many seconds to wait for the deployment, 900 by default.
+ * working directory.
  */
-export const readArguments = (
-  args: string[] = process.argv.slice(2),
-): { envFilePath: string; timeoutSeconds: number } => {
-  const { values } = parseArgs({
+export const readArguments = (args: string[] = process.argv.slice(2)): { envFilePath: string } => {
+  const { values, positionals } = parseArgs({
     args,
+    allowPositionals: true,
     options: {
       'env-file': { type: 'string' },
-      timeout: { type: 'string', default: '900' },
     },
   });
 
-  const envFile = values['env-file'];
+  const envFile = values['env-file'] ?? positionals[0];
 
   return {
     envFilePath: envFile ? resolve(process.cwd(), envFile) : SERVICE_ENV_PATH,
-    timeoutSeconds: Number(values.timeout),
   };
 };
 

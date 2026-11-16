@@ -32,7 +32,7 @@ post:
 
     What happens with the issues:
 
-    - With an order hook, the hook receives all of them and decides. The connector refuses nothing because of an issue.
+    - With an order hook, the hook receives all of them and decides. The connector refuses nothing because of an issue, except a changed price on an old cart, as below.
     - Without an order hook, the connector accepts the issues in `PURCHASE_ORDER_ACCEPTED_ISSUES` and refuses the
       purchase order for any other. By default it accepts a changed price, a changed quantity, a removed line and a
       missing shipping method, and refuses an added line and a missing shipping address.
@@ -44,7 +44,7 @@ post:
     - When the cart is older and a price changed, the purchase order is refused, naming the SKUs whose price changed,
       with or without a hook. With the same prices, an old cart is accepted.
   security:
-    - tradeCentricKey: []
+    - tradeCentricApikey: []
   requestBody:
     required: true
     content:

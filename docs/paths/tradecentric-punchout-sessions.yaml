@@ -5,13 +5,13 @@ post:
   description: |
     TradeCentric calls it when a requisitioner opens the merchant's catalog from their e-procurement
     system. The connector finds the buyer's commercetools customer (or lets the [customer hook](#tag/Hooks/operation/customerHook)
-    decide), creates the session in the commercetools Session API, where it lives for one hour, and answers the
+    decide), creates the session in the commercetools Session API, where it lives for six hours, and answers the
     merchant's start URL with the session id as `?session=<id>`.
 
     A buyer that cannot be signed in is refused with the merchant's error page as `start_url`. This is the only
     moment to refuse a buyer cleanly, because afterwards the requisitioner is already on the site.
   security:
-    - tradeCentricKey: []
+    - tradeCentricApikey: []
   requestBody:
     required: true
     content:

@@ -145,7 +145,7 @@ describe('loadCoreConfig', () => {
     const config = testConfig();
 
     // Assert
-    expect(config.orderCustomTypeKey).toBe('punchout-tradecentric-order-details');
+    expect(config.orderCustomTypeKey).toBe('punchout-gateway-order-details');
   });
 
   test('it should take the custom type key ORDER_CUSTOM_TYPE_KEY names', () => {

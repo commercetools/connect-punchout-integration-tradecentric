@@ -25,11 +25,11 @@ flowchart LR
 ```
 
 - **Requisitioner.** The buyer's employee who shops. They start in their company's e-procurement system and end up on the merchant site.
-- **E-procurement system.** Where the buyer's company approves purchases. It speaks cXML or OCI.
-- **TradeCentric.** Translates between the e-procurement systems and the connector, so the merchant integrates once for all of its buyers.
+- **E-procurement system.** The purchasing software of the buyer's company, such as SAP Ariba or Coupa. Employees raise requisitions in it, and it routes them through the company's approval rules and budgets before it turns them into purchase orders for the supplier. It does not hold the supplier's catalog. It sends the employee to the supplier's own site, and takes the cart back from there as a requisition. It speaks cXML or OCI, depending on the system.
+- **TradeCentric.** The PunchOut gateway that sits between the buyers' e-procurement systems and the merchant. Every e-procurement system has its own protocol, setup and quirks, and each buyer needs its own connection. TradeCentric handles all of that on the buyer side, and gives the connector one JSON API for every buyer, so the merchant integrates once instead of once per system and per buyer. It sends the connector the setup requests and the approved purchase orders, and takes the return cart from it.
 - **Connector.** This repository. It speaks TradeCentric's JSON on one side and offers the merchant a small API on the other, and it does the work in commercetools that every merchant needs.
 - **Merchant system.** The merchant's B2B site and backend. It signs the buyer in, shows the site in punchout mode, and can customise the flow through [hooks](docs/openapi.yaml).
-- **commercetools.** Where the session, the customer, the cart and the order live.
+- **commercetools.** The commerce platform behind the merchant's B2B site. It holds the customers, the products and the carts the merchant already works with.
 
 ## Flow
 
@@ -65,7 +65,7 @@ sequenceDiagram
     M->>C: POST /punchout-sessions/{id}/carts with the cart id
     C->>CT: Get the cart
     C->>TC: Return cart
-    C->>CT: Keep the cart and the transfer on the session
+    C->>CT: Transfer the cart
     C-->>M: redirectUrl
     M-->>R: Back to the e-procurement system
     Note over R,CT: 3. Purchase order
@@ -80,112 +80,72 @@ sequenceDiagram
         C->>CT: Create the order from the cart
     end
     C-->>TC: Order number, or the refusal
+    TC-->>EP: Order confirmation, or the refusal
 ```
 
 ### 1. Create the punchout session
 
 The goal is to sign the requisitioner into the merchant site in punchout mode, as a known buyer of their company. TradeCentric sends only what the buyer's e-procurement system chose to send, which is sometimes not even an email.
 
-The connector looks for the commercetools customer whose id or key is the buyer's id, else the one with the buyer's email. When none matches, it asks the [customer hook](docs/openapi.yaml), if there is one, which picks or creates the customer or refuses the buyer. A buyer that cannot be signed in is refused the way TradeCentric expects, with the merchant's error page as `start_url`. Otherwise the connector keeps the session in the commercetools Session API for six hours and answers the start URL with the session id as `?session=<id>`. The merchant site reads the session from it to sign the customer in.
+1. **Find the customer.** The connector looks for the commercetools customer whose id or key is the buyer's id, else the one with the buyer's email.
+
+2. **Ask the customer hook when none matches.** If the merchant configured a [customer hook](docs/openapi.yaml), it picks or creates the customer, or refuses the buyer. A buyer that ends up without a customer is refused the way TradeCentric expects, with the merchant's error page as `start_url`.
+
+3. **Answer with the start URL.** It carries the session id as `?session=<id>`, and the merchant site reads the session from it to sign the customer in.
 
 ### 2. Transfer the cart
 
-The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*. The merchant system sends the connector the cart id, and the connector reads the cart, builds the return cart from it, sends it to TradeCentric and answers the URL to redirect the browser to.
+The goal is to hand the cart back to the e-procurement system, where it becomes a requisition that the buyer's company approves. Instead of checking out, the requisitioner presses *Transfer cart*.
 
-The connector reads what it needs to describe each line from the cart, and the merchant only sends the cart id. Product data that commercetools does not hold by default lives in variant attributes, so the merchant adds them to the product type and fills them in on the products it sells through PunchOut. A line without a unit of measure is sent with `EA`. A line without a classification or a scheme still carries both fields, with `null` as their value, and the other values a line does not have are left out. A missing attribute never makes the transfer fail.
+1. **Send the cart id.** The merchant system calls the connector with the id of the cart, and optionally the values it wants to override.
 
-| Sent to TradeCentric | Read from the cart | Default | Merchant can override |
-|---|---|---|---|
-| `items[].description` | The line's `name`, in the line's locale | The SKU, when the name has no value in any locale | `product.description` |
-| `items[].uom` | Variant attribute `unitOfMeasure` | `EA` | `product.unitOfMeasure` |
-| `items[].classification` | Variant attribute `classification` | Sent as `null` | `product.classification` |
-| `items[].classdomain` | Variant attribute `classificationScheme` | Sent as `null` | `product.classificationScheme` |
-| `items[].data.manufacturer` | Variant attribute `manufacturerName` | Left out | `product.manufacturerName` |
-| `items[].data.manufacturer_id` | Variant attribute `manufacturerPartNumber` | Left out | `product.manufacturerPartNumber` |
-| `items[].data.lead_time` | Custom field `leadTimeDays` of the line item | Left out | `leadTimeDays` |
+2. **Build the return cart.** The connector reads the cart from commercetools and describes each line from it, using the overrides where there are any.
 
-The attributes are read from the variant of each line item, so they must exist in the product type of the product and
-carry a value on the variant. The connector turns text, numbers, enum keys and localized text into plain text, and
-ignores empty values. A custom line item has no variant, so it reads the same names from the custom fields of the line
-itself, which needs a custom type for custom line items. `leadTimeDays` is a custom field of the line item rather than a
-product attribute, because it depends on the address and the stock. It must be a number of days that is not negative.
+3. **Hand it over.** The connector sends the return cart to TradeCentric and answers the merchant with the URL to redirect the browser to.
 
-The merchant can still send the cart id with overrides per line, for the values it does not keep on the product. What it sends wins over the table. The [API reference](docs/openapi.yaml) lists every field.
+TradeCentric requires some product data on each line, such as the unit of measure or the classification, and the connector expects to read it from specific fields of the product. The [API reference](docs/openapi.yaml) describes them. The merchant can always override any of them when it calls the transfer endpoint.
 
-Every line carries a supplier auxiliary id built from the cart id and the id of the line, `<cart id>.<cart line id>`. It comes back on the purchase order line, so the purchase order can be traced back to the transferred cart.
 
 ### 3. Purchase order
 
 The goal is to turn the approved purchase order into an order. It arrives hours or days after the cart was transferred, with nobody on the site, and it does not always match that cart, because the buyer's company can change it before approving. What the buyer's company approved wins over the original cart.
 
-When a purchase order arrives, the connector:
+1. **Find the original cart.** Without it, the purchase order is refused. TradeCentric can send the same purchase order more than once, and the connector answers the order it already created instead of creating another.
 
-- Answers the order it already created for this purchase order, if there is one, and does nothing else. TradeCentric can send the same purchase order more than once.
-- Finds the cart the purchase order comes from. Without it, the purchase order is refused.
-- Builds a new cart with the lines of the purchase order.
-- Compares the purchase order with the original cart and lists the differences it finds, called issues.
-- Creates the order, or lets the merchant create it with the [order hook](docs/openapi.yaml).
-- Deletes the new cart if anything fails, so the purchase order can be sent again.
+2. **Compare.** The connector builds a new cart with the lines of the purchase order and lists how it differs from the original cart, as issues: a changed price or quantity, a removed or added line, or a missing shipping address or method. A changed price is only accepted while the cart is recent.
 
-The custom fields of the order:
+3. **Create the order.** The connector creates the order from the new cart, unless an issue is not among the ones it is configured to accept. The merchant can always provide an [order hook](docs/openapi.yaml) to take over: it receives the new cart and the issues, and it can create the order, change the cart first or refuse the purchase order.
 
-- TradeCentric's `order_request_id`, which the connector calls `externalId`, identifies the purchase order, and TradeCentric requires it in every invoice, advance shipment notice and acknowledgment of that purchase order.
-- The connector keeps it in the custom field `tradeCentricOrderId` of the new cart, and commercetools copies it to the order. It also keeps the id of the punchout session, TradeCentric's `session_key`, in `tradeCentricSessionId`. Both are String fields, and the connector decides their names.
-- With an order hook, the merchant reads the fields from the new cart, which the hook receives by id, and creates the order from that cart so the fields reach the order.
-- The post-deploy script creates the custom type `ORDER_CUSTOM_TYPE_KEY` names, for orders and carts, with those two String fields. When the type exists, it adds the missing fields to it, so you can use your own order type. The type must include `order` in its resource type ids, and a field that already exists must be a String.
-- The API client needs the `manage_types` scope for this.
 
-The issues the connector looks for:
+The order keeps TradeCentric's purchase order id in the custom field `tradeCentricOrderId`, because TradeCentric requires it in every invoice, advance shipment notice and acknowledgment, and TradeCentric's session id in `tradeCentricSessionId`. 
 
-- `lineItemPriceMismatch`: the buyer's company changed the price of a line.
-- `lineItemQuantityMismatch`: the buyer's company changed the quantity of a line.
-- `lineItemRemoved`: the buyer's company removed a line of the cart.
-- `lineItemAdded`: the buyer's company added a line that was not in the cart. The order prices it with the catalog price of its SKU, not with the price in the purchase order.
-- `missingShippingAddress`: neither the purchase order nor the original cart has a shipping address. Without it, commercetools cannot calculate the taxes.
-- `missingShippingMethod`: the original cart has no shipping method. The order can still be created.
-
-With an order hook:
-
-- The connector sends every purchase order to the hook, together with the list of issues, even when the list is empty.
-- The connector refuses nothing because of an issue. The merchant decides: it can create the order, change the cart first, or refuse the purchase order with a message.
-
-Without an order hook, the connector decides with `PURCHASE_ORDER_ACCEPTED_ISSUES`:
-
-- An issue in the list is accepted, and the order is created anyway.
-- An issue not in the list refuses the purchase order.
-- By default it accepts a changed price, a changed quantity, a removed line and a missing shipping method. It refuses an added line and a missing shipping address.
-- The list replaces the default. To also accept added lines, write the default issues too, plus `lineItemAdded`.
-
-Old offers:
-
-- A changed price is accepted only while the cart is recent: 60 days by default (`PURCHASE_ORDER_MAX_CART_AGE_DAYS`), or the days in the cart's custom field `purchaseOrderMaxAgeDays`.
-- If the cart is older and a price changed, the purchase order is refused, with or without a hook.
-- If the prices are the same, an old cart is accepted.
-
-When the order is not created, TradeCentric receives:
-
-- A `400` with the reason, when the purchase order is refused.
-- A `502`, when the merchant's hook fails, takes too long or cannot be reached. TradeCentric can send the purchase order again.
-- A `500` with "The order could not be created", when the hook answers something that is not an order. The order may exist, so TradeCentric can send the purchase order again, and the connector answers the order if it was created.
+The [API reference](docs/openapi.yaml) describes each issue and each response, and the [configuration](#configuration) lists which issues are accepted without an order hook and how old a cart can be.
 
 ## API reference
 
-The full contract is [`docs/openapi.yaml`](docs/openapi.yaml), an OpenAPI 3.1 description of every endpoint the connector exposes and of the two hooks it calls. It lists every attribute with its type, and for each optional attribute it says where the connector reads the value when it is not provided. The hooks are described as webhooks, with what the merchant implements, the signature it verifies and what each answer means.
+The full contract is [`docs/openapi.yaml`](docs/openapi.yaml), an OpenAPI 3.1 description of every endpoint the connector exposes and the different hooks it calls. 
 
 `.github/workflows/docs.yml` publishes it as a page on GitHub Pages on every push to `main` that changes `docs/`.
 
-To read it locally as a page, run `npx @redocly/cli preview-docs docs/openapi.yaml`, or `npx @redocly/cli build-docs docs/openapi.yaml` to write a static `redoc-static.html`. `npx @redocly/cli lint docs/openapi.yaml` validates it.
+To work with it locally:
+
+```bash
+# Build it as a static page, docs/api.html, and open that file in the browser
+npx @redocly/cli build-docs docs/openapi.yaml -o docs/api.html
+
+# Validate it
+npx @redocly/cli lint docs/openapi.yaml
+```
 
 | Called by | Endpoint | Purpose |
 |---|---|---|
-| TradeCentric | `POST /tradecentric/punchout-sessions` | Opens a session and answers `{ start_url }` |
-| TradeCentric | `POST /tradecentric/purchase-orders` | Delivers a purchase order and answers `{ order_id }`, or `{ error }` with a `400` or `502` |
-| Merchant system | `GET /punchout-sessions/{id}` | Reads the session at the start URL |
-| Merchant system | `POST /punchout-sessions/{id}/carts` | Sends the buyer's cart back by its id and answers `{ redirectUrl }` |
-| Connector, to the merchant | Customer hook (`MERCHANT_CUSTOMER_HOOK_URL`) | Picks or refuses the customer when the connector finds none |
-| Connector, to the merchant | Order hook (`MERCHANT_ORDER_HOOK_URL`) | Validates, adjusts and creates the order |
+| TradeCentric | `POST /tradecentric/punchout-sessions` | Opens the punchout session |
+| TradeCentric | `POST /tradecentric/purchase-orders` | Delivers the approved purchase order |
+| Merchant system | `GET /punchout-sessions/{id}` | Reads the session when the buyer lands on the site |
+| Merchant system | `POST /punchout-sessions/{id}/carts` | Transfers the buyer's cart back |
+| Connector, to the merchant | Customer hook (`MERCHANT_CUSTOMER_HOOK_URL`) | Picks, creates or refuses the customer when none matches |
+| Connector, to the merchant | Order hook (`MERCHANT_ORDER_HOOK_URL`) | Takes over the creation of the order |
 
-TradeCentric's routes answer in TradeCentric's own formats. The merchant API answers errors in the commercetools error format.
 
 ## Security
 
@@ -193,30 +153,26 @@ TradeCentric's routes answer in TradeCentric's own formats. The merchant API ans
 |---|---|
 | TradeCentric to connector | `x-api-key: <TRADECENTRIC_INBOUND_API_KEY>`, the header configured on the TradeCentric connection |
 | Merchant system to connector | `x-api-key: <MERCHANT_INBOUND_API_KEY>` |
-| Connector to merchant system | `x-punchout-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` with `MERCHANT_OUTBOUND_HMAC_KEY` |
+| Connector to merchant system | HMAC signature in the `x-punchout-signature` header, signed with `MERCHANT_OUTBOUND_HMAC_KEY`. The merchant verifies it over the exact body it received and rejects old timestamps |
 
-The merchant system checks the signature over the exact bytes it received, and refuses a timestamp older than a few minutes. `verifySignature` in `punchout/src/core/libs/security/authentication/hmac.ts` is the reference implementation.
 
 ## Configuration
 
-Connect provides the commercetools API client (`CTP_PROJECT_KEY`, `CTP_CLIENT_ID`, `CTP_CLIENT_SECRET`, `CTP_SCOPE`, `CTP_AUTH_URL`, `CTP_API_URL`) through `inheritAs` in `connect.yaml`. The rest is set on the deployment:
-
 | Variable | Secured | Description |
 |---|---|---|
-| `CTP_SESSION_URL` | | Session API URL of the project's region |
-| `MERCHANT_START_URL` | | Merchant page that signs the buyer in. The connector appends `?session=<id>` |
-| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`) |
-| `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml) |
-| `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml) |
+| `CTP_PROJECT_KEY`, `CTP_CLIENT_ID`, `CTP_CLIENT_SECRET`, `CTP_SCOPE`, `CTP_AUTH_URL`, `CTP_API_URL` | `CTP_CLIENT_SECRET` | Provided by Connect through `inheritAs` in `connect.yaml`. The commercetools project and API client the connector uses |
+| `CTP_SESSION_URL` | | Session API URL of the project's region. Must be HTTPS |
+| `MERCHANT_START_URL` | | Merchant page that signs the buyer in. The connector appends `?session=<id>`. Must be HTTPS, or `http://localhost` for local development |
+| `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`). Must be HTTPS |
+| `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml). Must be HTTPS |
+| `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml). Must be HTTPS |
 | `ORDER_CUSTOM_TYPE_KEY` | | Optional, `punchout-tradecentric-order-details` by default. The key of the custom type for orders that keeps the TradeCentric order id and session id, and that types the cart a purchase order becomes. The post-deploy script creates it, or adds the missing fields when it exists, so you can use your own order type. See [Purchase order](#3-purchase-order) |
-| `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
-| `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues |
-| `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, and the connector takes only the path of the session's return URL |
-| `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header |
-| `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with |
-| `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header |
-
-Every URL must be HTTPS, except `http://localhost` for local development, the keys the connector generates must be at least 32 base64url characters, `PURCHASE_ORDER_MAX_CART_AGE_DAYS` must be a whole number of at least 1, and `PURCHASE_ORDER_ACCEPTED_ISSUES` can only list the six issues above. The connector refuses to start otherwise and names the variables at fault, never their values.
+| `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default, and a whole number of at least 1. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
+| `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues, the only ones the list accepts |
+| `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, at the path `/gateway/link/api/id/<session id>`. Must be HTTPS |
+| `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header. At least 32 base64url characters |
+| `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with. At least 32 base64url characters |
+| `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header. At least 32 base64url characters |
 
 ## Running locally
 
@@ -229,8 +185,6 @@ cp .env.template .env           # fill CTP_* with an API client that has the sco
 npm run --prefix ../tools generate-secrets   # writes the three keys to .env and prints them once
 npm run dev                     # http://localhost:8080/health
 ```
-
-`npm test`, `npm run typecheck` and `npm run lint` cover both the service and the tools.
 
 ## Deployment
 
@@ -246,10 +200,10 @@ Skip this section if the connector already exists in Connect.
 2. Create the staged connector at a tag and wait until Connect has built it:
 
    ```sh
-   npm run create-connector -- --tag v0.1.0
+   npm run create-connector v0.1.0
    ```
 
-   The command waits up to 600 seconds. Use `--timeout <seconds>` to change that. If the connector already exists, the command points it at the new tag instead.
+   The command waits up to 600 seconds. If the connector already exists, the command points it at the new tag instead.
 
 ### Deploy
 
@@ -259,7 +213,13 @@ Install the connector in the project with the configuration in `punchout/.env`:
 npm run deploy-connector
 ```
 
-To use another file, pass `--env-file <path>`. The command waits up to 900 seconds for the deployment, and `--timeout <seconds>` changes that.
+To use another file, pass its path, relative to `tools/`:
+
+```sh
+npm run deploy-connector ../punchout/.env.staging
+```
+
+The command waits up to 900 seconds for the deployment.
 
 Run the same command again to redeploy. It updates the existing installation to the connector's current tag and the current configuration values.
 
@@ -285,9 +245,16 @@ To release a version, run `bump.yml`, merge its pull request, and tag the merge 
 
 ## Extending and upgrading
 
+The connector has two layers:
+
+- `src/core` is generic. It talks to commercetools and to the merchant system, and it comes from the PunchOut connector template.
+- `src/tradecentric` is specific to TradeCentric. It adapts its API to core.
+
+The split lets you bring in the template's changes by upgrading `core` by hand, instead of comparing file by file.
+
 ### Upgrading the core
 
-`src/core` comes from the PunchOut connector template, and every upgrade replaces it whole:
+To upgrade `core` to a newer version of the template:
 
 1. Delete `src/core` and copy the new one from the template.
 2. Align the dependencies with the template's `package.json`.
@@ -303,12 +270,4 @@ Your own code goes outside `core`:
 - `src/server.ts` registers extra routes.
 - `src/connectors/post-deploy.ts` holds any setup in the project. It creates the custom type for the order fields, or adds the missing fields to it.
 
-### Adding another PunchOut gateway
 
-A new gateway is a new folder next to `src/tradecentric`. It contains:
-
-- A service that implements `PunchoutGatewayService` (`core/gateway/gateway.service.type.ts`) and converts to and from the gateway's format.
-- A client that calls the gateway's API.
-- Routes that call `PunchoutService`.
-
-Create the instances in `src/app.ts` and mount the routes in `src/server.ts` under `/<name>`.

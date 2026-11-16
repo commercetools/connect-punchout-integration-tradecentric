@@ -3,6 +3,9 @@ openapi: 3.1.0
 info:
   title: PunchOut connector
   version: 0.1.0
+  license:
+    name: MIT
+    identifier: MIT
   description: |
     A commercetools Connect connector that lets a merchant's B2B site sell through PunchOut, with TradeCentric as the
     gateway between the merchant and its buyers' e-procurement systems.
@@ -51,7 +54,7 @@ tags:
       | Answer | Meaning |
       |---|---|
       | `200` with a JSON body | The merchant decided. The body carries the value to use |
-      | `4xx` with `{ "message": "…" }`, except `401`, `403`, `404` and `405` | The merchant refuses. The connector stops and answers its caller with that message. The session endpoint sends the buyer to the merchant error page with `?error=buyer_refused` |
+      | `4xx` with `{ "message": "…" }`, except `401`, `403`, `404` and `405` | The merchant refuses. The connector stops and logs the message, without passing it on to its caller. The session endpoint sends the buyer to the merchant error page with `?error=buyer_refused` |
       | `5xx`, `401`, `403`, `404`, `405`, a timeout, no connection or a body that is not JSON | The merchant failed, or did not accept the call, which points at its signature check or its URL. The connector stops. The purchase order endpoint answers `502`, and the session endpoint answers its `400` with the merchant error page (`?error=unknown_error`). It waits 30 seconds by default (`MERCHANT_TIMEOUT_MS`) |
 
 
@@ -73,12 +76,12 @@ webhooks:
 
 components:
   securitySchemes:
-    tradeCentricKey:
+    tradeCentricApikey:
       type: apiKey
       in: header
       name: x-api-key
       description: The value of `TRADECENTRIC_INBOUND_API_KEY`.
-    merchantKey:
+    merchantApikey:
       type: apiKey
       in: header
       name: x-api-key

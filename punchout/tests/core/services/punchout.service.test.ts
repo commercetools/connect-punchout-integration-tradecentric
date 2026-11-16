@@ -1553,7 +1553,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
     expect(setup.cartApi.create).toHaveBeenCalledWith(
       expect.objectContaining({
         custom: {
-          type: { typeId: 'type', key: 'punchout-tradecentric-order-details' },
+          type: { typeId: 'type', key: 'punchout-gateway-order-details' },
           fields: { tradeCentricOrderId: '1001' },
         },
       }),

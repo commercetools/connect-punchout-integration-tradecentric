@@ -13,12 +13,13 @@ import {
  * Creates the staged connector, or points the existing one at a tag, and waits until Connect has built that tag so
  * the project can install it before the connector is published.
  *
- * Usage: npm run create-connector -- [--tag <tag>] [--timeout <seconds>]
+ * Usage: npm run create-connector [<tag>]
  */
 
 const CONNECTOR_NAME = 'PunchOut through TradeCentric';
 const CONNECTOR_DESCRIPTION = "Connects a merchant's B2B site to TradeCentric for PunchOut";
 const POLL_INTERVAL_MS = 5_000;
+const WAIT_TIMEOUT_MS = 600_000;
 
 /**
  * What the connector is made of: where Connect clones it from, who creates it and where it can be installed.
@@ -35,7 +36,7 @@ export type ConnectorSettings = {
  * Runs the command.
  */
 const main = async (): Promise<void> => {
-  const { tag, timeoutSeconds } = readArguments();
+  const { tag } = readArguments();
   const config = readToolsConfig([
     'CONNECT_REGION',
     'CONNECT_PROJECT_KEY',
@@ -61,26 +62,29 @@ const main = async (): Promise<void> => {
   await requestPreviewBuild(api, connector);
   const previewable = await waitUntilPreviewable(api, settings.connectorKey, {
     intervalMs: POLL_INTERVAL_MS,
-    timeoutMs: timeoutSeconds * 1000,
+    timeoutMs: WAIT_TIMEOUT_MS,
   });
 
   console.log(`${previewable.key} is previewable at ${previewable.repository.tag} (version ${previewable.version}).`);
 };
 
 /**
- * Reads the command-line arguments.
+ * Reads the command-line arguments. The tag can be given as the first argument without a name, so
+ * `npm run create-connector v0.1.0` works without the `--` that npm needs before named options.
  *
- * @returns the tag to build, `latest` by default, and how many seconds to wait, 600 by default.
+ * @param args the arguments after the command name, the process arguments by default.
+ * @returns the tag to build, `latest` by default.
  */
-const readArguments = (): { tag: string; timeoutSeconds: number } => {
-  const { values } = parseArgs({
+export const readArguments = (args: string[] = process.argv.slice(2)): { tag: string } => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
     options: {
-      tag: { type: 'string', default: 'latest' },
-      timeout: { type: 'string', default: '600' },
+      tag: { type: 'string' },
     },
   });
 
-  return { tag: values.tag, timeoutSeconds: Number(values.timeout) };
+  return { tag: values.tag ?? positionals[0] ?? 'latest' };
 };
 
 /**

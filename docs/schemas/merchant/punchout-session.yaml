@@ -16,4 +16,4 @@ properties:
   expiresAt:
     type: string
     format: date-time
-    description: When the commercetools session expires, an hour after it opened.
+    description: When the commercetools session expires, six hours after it opened.

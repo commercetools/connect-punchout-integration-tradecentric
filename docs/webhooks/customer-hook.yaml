@@ -8,16 +8,12 @@ post:
     Configured with `MERCHANT_CUSTOMER_HOOK_URL`. Called while the session opens, only when the connector finds no
     commercetools customer whose id or key is `customer.externalId`, or whose email is `customer.email`. Use it to
     accept customers that have no account yet, for example by creating one or by assigning a generic customer of
-    their company, or to refuse them on your own rules. To create or change a customer, use your own commercetools API
-    client, and respond with the customer, or at least its `id`. A response without an `id` is logged and treated as
-    no customer, so the session fails with `?error=unknown_buyer`.
+    their company, or to refuse them on your own rules.
 
     **Default** when not configured: no matching customer refuses the session.
 
     A `4xx` response refuses the customer, and TradeCentric sends the requisitioner to `MERCHANT_ERROR_URL` with
-    `?error=buyer_refused`. Its body is logged, never passed on. `401`, `403`, `404` and `405` are not refusals: they mean the merchant did not accept the
-    call, which points at its signature check or its URL. Like a `5xx`, a timeout, no connection or a body that is not
-    JSON, they fail the session with `?error=unknown_error`.
+    `?error=buyer_refused`.
   requestBody:
     required: true
     content:

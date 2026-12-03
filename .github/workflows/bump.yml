@@ -44,6 +44,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: bump-version
           delete-branch: true
+          sign-commits: true
           commit-message: 'chore: bump version to ${{ steps.version.outputs.version }}'
           title: 'chore: bump version to ${{ steps.version.outputs.version }}'
           body: |

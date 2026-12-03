@@ -1,9 +1,10 @@
 name: Request certification
 
-# Points the public staged connector at the pushed release tag and requests its certification.
+# Points the staged connector at the pushed release tag and requests its certification. It reuses the credentials of
+# the previewable workflow; the CLI also needs the key of the project the API client belongs to.
 #
-# Repository secrets: PUBLIC_CONNECTOR_CLIENT_ID, PUBLIC_CONNECTOR_CLIENT_SECRET, PUBLIC_CONNECTOR_CONNECTOR_KEY,
-# PUBLIC_CONNECTOR_PROJECT_KEY.
+# Repository secrets: CONNECT_CLIENT_ID, CONNECT_CLIENT_SECRET, CONNECTOR_KEY, CONNECT_PROJECT_KEY.
+# Optional repository variable: CONNECT_REGION (default europe-west1.gcp).
 
 on:
   push:
@@ -32,12 +33,13 @@ jobs:
 
       - name: Certify
         env:
-          CLIENT_ID: ${{ secrets.PUBLIC_CONNECTOR_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.PUBLIC_CONNECTOR_CLIENT_SECRET }}
-          CONNECTOR_KEY: ${{ secrets.PUBLIC_CONNECTOR_CONNECTOR_KEY }}
-          PROJECT_KEY: ${{ secrets.PUBLIC_CONNECTOR_PROJECT_KEY }}
+          CLIENT_ID: ${{ secrets.CONNECT_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CONNECT_CLIENT_SECRET }}
+          CONNECTOR_KEY: ${{ secrets.CONNECTOR_KEY }}
+          PROJECT_KEY: ${{ secrets.CONNECT_PROJECT_KEY }}
+          REGION: ${{ vars.CONNECT_REGION || 'europe-west1.gcp' }}
         run: |
           npm install -g @commercetools/cli
-          commercetools auth login --client-credentials --client-id $CLIENT_ID --client-secret $CLIENT_SECRET --project-key $PROJECT_KEY --region europe-west1.gcp
+          commercetools auth login --client-credentials --client-id $CLIENT_ID --client-secret $CLIENT_SECRET --project-key $PROJECT_KEY --region $REGION
           commercetools connect connectorstaged update --key $CONNECTOR_KEY --repository-tag $GITHUB_REF_NAME
           commercetools connect connectorstaged certify --key $CONNECTOR_KEY

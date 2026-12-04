@@ -91,9 +91,12 @@ const toAppError = (error: FastifyError | Error): AppError => {
 
 /**
  * Builds the Fastify error handler: logs every error with its private fields and answers it, by default in the
- * commercetools error format with its own message, for the merchant's systems. Client errors are logged as warnings,
+ * commercetools error format with its own message, for the merchant's systems. That includes the message of a
+ * commercetools error and of a 5xx: the merchant owns the commercetools project, so it gets the error as commercetools
+ * gave it, and a rule of a generic 5xx message applies only to third parties. Client errors are logged as warnings,
  * with their causes sanitized when they have any; 5xx errors are logged as errors, with the error and its causes
- * sanitized. Unexpected errors are answered as a generic 500, so their message never reaches the caller.
+ * sanitized. An error that is not an application error is answered as a generic 500, so its message never reaches the
+ * caller.
  *
  * @param format the response body; the routes a third party calls pass `toPublicResponse` or a format of their own
  * built on `getPublicMessage`.

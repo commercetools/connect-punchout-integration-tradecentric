@@ -149,7 +149,8 @@ export class ErrorNotImplemented extends AppError {
 }
 
 /**
- * Anything unexpected. Its message is never answered to the caller.
+ * Anything unexpected. Its message is answered to the merchant's systems, which own the commercetools project it may
+ * come from, but never to a third party such as a punchout gateway: the routes they call answer `getPublicMessage`.
  */
 export class ErrorGeneral extends AppError {
   /**

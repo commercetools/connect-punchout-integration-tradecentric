@@ -1,6 +1,6 @@
 {
   "name": "punchout",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "MIT",
   "description": "commercetools Connect service that connects a merchant's B2B site to TradeCentric for PunchOut",

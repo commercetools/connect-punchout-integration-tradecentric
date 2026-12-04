@@ -1,7 +1,7 @@
 import { CommercetoolsClient } from '@core/clients/commercetools/commercetools.client.js';
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { ErrorGeneral, ErrorInvalidInput } from '@core/libs/errors/app.error.js';
-import { describeError } from '@core/libs/errors/describe-error.js';
+import { sanitizeError } from '@core/libs/errors/sanitize-error.js';
 import {
   AUTH_URL,
   CLIENT_ID,
@@ -32,16 +32,16 @@ const commercetoolsClient = () =>
     correlationId: () => 'corr-1',
   });
 
-describe('describeError', () => {
+describe('sanitizeError', () => {
   test('it should keep the code, status and message of an application error, and describe its cause', () => {
     // Arrange
     const error = new ErrorGeneral('The order could not be created', { cause: new TypeError('fetch failed') });
 
     // Act
-    const description = describeError(error);
+    const sanitized = sanitizeError(error);
 
     // Assert
-    expect(description).toEqual({
+    expect(sanitized).toEqual({
       name: 'ErrorGeneral',
       code: 'General',
       httpStatus: 500,
@@ -62,10 +62,10 @@ describe('describeError', () => {
     });
 
     // Act
-    const description = describeError(error);
+    const sanitized = sanitizeError(error);
 
     // Assert
-    expect(description).toEqual({
+    expect(sanitized).toEqual({
       name: 'Error',
       code: 'InvalidInput',
       statusCode: 400,
@@ -79,10 +79,10 @@ describe('describeError', () => {
     const reason = 'jane@acme.test';
 
     // Act
-    const description = describeError(reason);
+    const sanitized = sanitizeError(reason);
 
     // Assert
-    expect(description).toEqual({ name: 'string' });
+    expect(sanitized).toEqual({ name: 'string' });
   });
 
   test('it should stop at five causes deep', () => {
@@ -91,10 +91,10 @@ describe('describeError', () => {
     Object.defineProperty(loop, 'cause', { value: loop });
 
     // Act
-    const description = describeError(loop);
+    const sanitized = sanitizeError(loop);
 
     // Assert
-    expect(JSON.stringify(description).match(/"loop"/g)).toHaveLength(6);
+    expect(JSON.stringify(sanitized).match(/"loop"/g)).toHaveLength(6);
   });
 
   test('it should leave the buyer email and the request out of a failed commercetools call', async () => {
@@ -116,10 +116,10 @@ describe('describeError', () => {
 
     // Assert
     expect(error).toBeInstanceOf(CommercetoolsApiError);
-    const description = JSON.stringify(describeError(error));
-    expect(description).not.toContain('jane.doe');
-    expect(description).not.toContain('jane.doe%40example.com');
-    expect(describeError(error)).toMatchObject({
+    const sanitized = JSON.stringify(sanitizeError(error));
+    expect(sanitized).not.toContain('jane.doe');
+    expect(sanitized).not.toContain('jane.doe%40example.com');
+    expect(sanitizeError(error)).toMatchObject({
       code: 'General',
       httpStatus: 500,
       cause: { statusCode: 500, errorCodes: ['General'], correlationId: 'corr-1' },

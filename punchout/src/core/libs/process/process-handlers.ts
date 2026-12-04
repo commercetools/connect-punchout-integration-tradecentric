@@ -1,4 +1,4 @@
-import { describeError } from '@core/libs/errors/describe-error.js';
+import { sanitizeError } from '@core/libs/errors/sanitize-error.js';
 import type { Logger } from '@core/libs/logger/logger.type.js';
 
 export type ProcessHandlersOpts = {
@@ -37,7 +37,7 @@ export const registerProcessHandlers = (opts: ProcessHandlersOpts): void => {
     try {
       await opts.close();
     } catch (error: unknown) {
-      opts.logger.error({ error: describeError(error) }, 'The server could not be closed');
+      opts.logger.error({ error: sanitizeError(error) }, 'The server could not be closed');
     } finally {
       exit(code);
     }
@@ -48,12 +48,12 @@ export const registerProcessHandlers = (opts: ProcessHandlersOpts): void => {
   });
 
   target.on('unhandledRejection', (reason: unknown) => {
-    opts.logger.error({ error: describeError(reason) }, 'Unhandled promise rejection');
+    opts.logger.error({ error: sanitizeError(reason) }, 'Unhandled promise rejection');
     void shutdown(1);
   });
 
   target.on('uncaughtException', (error: unknown) => {
-    opts.logger.error({ error: describeError(error) }, 'Uncaught exception');
+    opts.logger.error({ error: sanitizeError(error) }, 'Uncaught exception');
     void shutdown(1);
   });
 };

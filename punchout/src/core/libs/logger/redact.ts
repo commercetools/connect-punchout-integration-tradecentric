@@ -1,4 +1,4 @@
-import { describeError } from '@core/libs/errors/describe-error.js';
+import { sanitizeError } from '@core/libs/errors/sanitize-error.js';
 
 export const REDACTED = '[REDACTED]';
 
@@ -32,7 +32,7 @@ export const maskEmail = (email: string): string => `${email.slice(0, Math.min(3
 
 /**
  * Copies a log entry with every credential replaced by `[REDACTED]`, at any depth and inside arrays, every email
- * address inside a text masked the same way, and every error replaced by its description. The original entry is left
+ * address inside a text masked the same way, and every error sanitized. The original entry is left
  * untouched.
  *
  * @param entry the fields of a log line.
@@ -57,7 +57,7 @@ const redactValue = (value: unknown, keys: Set<string>): unknown => {
   }
 
   if (value instanceof Error) {
-    return redactValue(describeError(value), keys);
+    return redactValue(sanitizeError(value), keys);
   }
 
   if (!isPlainObject(value)) {
@@ -70,7 +70,7 @@ const redactValue = (value: unknown, keys: Set<string>): unknown => {
 };
 
 /**
- * True for object literals, false for errors, dates and other class instances. Errors are logged by their description,
+ * True for object literals, false for errors, dates and other class instances. Errors are logged sanitized,
  * which leaves out the request and the response of an HTTP error; any other class instance is logged as it is.
  */
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>

@@ -1,6 +1,6 @@
 import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { AppError, ErrorGeneral, ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
-import { describeError } from '@core/libs/errors/describe-error.js';
+import { sanitizeError } from '@core/libs/errors/sanitize-error.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -92,8 +92,8 @@ const toAppError = (error: FastifyError | Error): AppError => {
 /**
  * Builds the Fastify error handler: logs every error with its private fields and answers it, by default in the
  * commercetools error format with its own message, for the merchant's systems. Client errors are logged as warnings,
- * with the description of their causes when they have any; 5xx errors are logged as errors, with the description of
- * the error and its causes. Unexpected errors are answered as a generic 500, so their message never reaches the caller.
+ * with their causes sanitized when they have any; 5xx errors are logged as errors, with the error and its causes
+ * sanitized. Unexpected errors are answered as a generic 500, so their message never reaches the caller.
  *
  * @param format the response body; the routes a third party calls pass `toPublicResponse` or a format of their own
  * built on `getPublicMessage`.
@@ -107,14 +107,14 @@ export const createErrorHandler =
 
     if (appError.httpStatus >= 500) {
       logger.error(
-        { ...context, error: describeError(appError), privateFields: appError.privateFields },
+        { ...context, error: sanitizeError(appError), privateFields: appError.privateFields },
         appError.message,
       );
     } else {
       logger.warn(
         {
           ...context,
-          ...(appError.cause === undefined ? {} : { error: describeError(appError) }),
+          ...(appError.cause === undefined ? {} : { error: sanitizeError(appError) }),
           privateFields: appError.privateFields,
         },
         appError.message,

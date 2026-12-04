@@ -1,7 +1,9 @@
 name: Make previewable
 
-# Points the existing staged connector at the pushed tag and asks Connect to build it, so a private project can
-# install that version before the connector is published. The connector is created beforehand with `npm run create-connector` in tools/.
+# Points the existing staged connector at the `latest` tag and asks Connect to build it, so a private project can
+# install the newest code during development. Release tags (vX.Y.Z) are not made previewable here: they only go through
+# the certify workflow, which would otherwise race this one on the same connector.
+# The connector is created beforehand with `npm run create-connector` in tools/.
 #
 # Repository secrets: CONNECT_CLIENT_ID, CONNECT_CLIENT_SECRET, CONNECTOR_KEY.
 # Optional repository variable: CONNECT_REGION (default europe-west1.gcp).
@@ -9,8 +11,6 @@ name: Make previewable
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-[a-z]+.[0-9]+'
       - latest
   workflow_dispatch:
 

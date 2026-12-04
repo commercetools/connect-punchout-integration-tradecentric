@@ -50,5 +50,5 @@ jobs:
           body: |
             Bumps the connector to ${{ steps.version.outputs.version }} (${{ inputs.bump }}).
 
-            Opened by the `bump.yml` workflow. After merging, tag the merge commit `v${{ steps.version.outputs.version }}` to make that version previewable in Connect.
+            Opened by the `bump.yml` workflow. After merging, tag the merge commit `v${{ steps.version.outputs.version }}` to request its certification in Connect.
           labels: version bump

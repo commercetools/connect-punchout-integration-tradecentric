@@ -1,15 +1,13 @@
 import { getConfig } from '@core/config/config.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
+import { registerProcessHandlers } from '@core/libs/process/process-handlers.js';
 import { createApp } from '@/app.js';
 import { createServer } from '@/server.js';
 
 const app = createApp();
 const server = await createServer(app);
 
-process.on('SIGTERM', async () => {
-  await server.close();
-  process.exit(0);
-});
+registerProcessHandlers({ close: () => server.close(), logger: getLogger() });
 
 const { port } = getConfig();
 

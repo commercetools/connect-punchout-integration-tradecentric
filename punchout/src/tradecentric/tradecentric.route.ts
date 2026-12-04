@@ -1,5 +1,5 @@
 import type { AppError } from '@core/libs/errors/app.error.js';
-import { createErrorHandler } from '@core/libs/fastify/error-handler.js';
+import { createErrorHandler, getPublicMessage } from '@core/libs/fastify/error-handler.js';
 import type { ApiKeyAuthenticationHook } from '@core/libs/security/authentication/api-key.hook.js';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import {
@@ -20,15 +20,22 @@ export type TradeCentricRouteOptions = {
 
 /**
  * A session error as TradeCentric expects it: the merchant's error page as `start_url` when the session cannot be created,
- * and always a `message` for support.
+ * and always a `message` for support, generic for a 5xx.
  */
 const convertSetupError = (error: AppError): TradeCentricPunchoutSessionDto => {
   if (error instanceof ErrorCreatePunchoutSession) {
-    return { start_url: error.errorUrl, message: error.message };
+    return { start_url: error.errorUrl, message: getPublicMessage(error) };
   }
 
-  return { message: error.message };
+  return { message: getPublicMessage(error) };
 };
+
+/**
+ * A purchase order error as TradeCentric expects it: an `error` for support, generic for a 5xx.
+ */
+const convertPurchaseOrderError = (error: AppError): TradeCentricPurchaseOrderDto => ({
+  error: getPublicMessage(error),
+});
 
 /**
  * The routes TradeCentric calls, authenticated with the TradeCentric API key and answering errors in TradeCentric's own
@@ -53,7 +60,7 @@ export const tradeCentricRoute: FastifyPluginAsyncTypebox<TradeCentricRouteOptio
     '/purchase-orders',
     {
       onRequest: [opts.apiKeyAuthHook.authenticate()],
-      errorHandler: createErrorHandler((error): TradeCentricPurchaseOrderDto => ({ error: error.message })),
+      errorHandler: createErrorHandler(convertPurchaseOrderError),
       schema: {
         body: TradeCentricPurchaseOrderDraft,
       },

@@ -96,7 +96,8 @@ describe('DefaultCustomTypeApi.findByKey', () => {
       constructor: CommercetoolsApiError,
       code: 'insufficient_scope',
       httpStatus: 403,
-      message: 'Forbidden',
+      message: 'commercetools refused the permissions of the connector',
+      privateFields: expect.objectContaining({ message: 'Forbidden' }),
     });
   });
 });

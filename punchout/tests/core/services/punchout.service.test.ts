@@ -210,7 +210,13 @@ describe('PunchoutService.createPunchoutSession', () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     const merchantClient = fakeMerchantClient();
-    vi.mocked(merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, { message: 'No email' }));
+    vi.mocked(merchantClient.post).mockRejectedValue(
+      new MerchantRefusalError(422, {
+        code: 'MissingEmail',
+        message: 'No email',
+        customer: { firstName: 'Jane', addresses: [{ streetName: 'Main Street' }] },
+      }),
+    );
     const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient });
 
     // Act
@@ -302,11 +308,17 @@ describe('PunchoutService.createPunchoutSession', () => {
     );
   });
 
-  test('it should log a warning with the merchant status and response, and how long the hook took, when the merchant refuses the customer', async () => {
+  test('it should log a warning with the merchant status, the code and message of its refusal, and how long the hook took, when the merchant refuses the customer', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     const merchantClient = fakeMerchantClient();
-    vi.mocked(merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, { message: 'No email' }));
+    vi.mocked(merchantClient.post).mockRejectedValue(
+      new MerchantRefusalError(422, {
+        code: 'MissingEmail',
+        message: 'No email',
+        customer: { firstName: 'Jane', addresses: [{ streetName: 'Main Street' }] },
+      }),
+    );
     const logger = fakeLogger();
     const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
 
@@ -315,9 +327,10 @@ describe('PunchoutService.createPunchoutSession', () => {
 
     // Assert
     expect(logger.warn).toHaveBeenCalledWith(
-      { durationMs: expect.any(Number), status: 422, response: { message: 'No email' } },
+      { durationMs: expect.any(Number), status: 422, refusal: { code: 'MissingEmail', message: 'No email' } },
       'The customer hook refused the customer',
     );
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('Main Street');
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('contact@buyer.com');
   });
 
@@ -339,11 +352,11 @@ describe('PunchoutService.createPunchoutSession', () => {
     );
   });
 
-  test('it should log a warning with the response and how long the hook took when it responds without a customer id', async () => {
+  test('it should log a warning with how long the hook took, but not the response, when it responds without a customer id', async () => {
     // Arrange
     const sessionApi = fakeSessionApi();
     const merchantClient = fakeMerchantClient();
-    vi.mocked(merchantClient.post).mockResolvedValue({ id: 4512 });
+    vi.mocked(merchantClient.post).mockResolvedValue({ id: 4512, firstName: 'Jane' });
     const logger = fakeLogger();
     const punchoutService = aPunchoutService({ sessionApi, customerApi: unknownCustomer(), merchantClient, logger });
 
@@ -352,7 +365,7 @@ describe('PunchoutService.createPunchoutSession', () => {
 
     // Assert
     expect(logger.warn).toHaveBeenCalledWith(
-      { durationMs: expect.any(Number), response: { id: 4512 } },
+      { durationMs: expect.any(Number) },
       'The customer hook responded without a customer id',
     );
   });
@@ -1267,7 +1280,12 @@ describe('PunchoutService.createPurchaseOrder', () => {
   test('it should refuse with its own message, not the merchant one, and delete the new cart when the order hook refuses', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, 'SKU-1 is discontinued'));
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(
+      new MerchantRefusalError(422, {
+        errors: [{ code: 'Discontinued', message: 'SKU-1 is discontinued' }],
+        shippingAddress: { streetName: 'Main Street' },
+      }),
+    );
 
     // Act
     const act = servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder());
@@ -1300,10 +1318,15 @@ describe('PunchoutService.createPurchaseOrder', () => {
     );
   });
 
-  test('it should log a warning with the merchant status and response, and how long the hook took, when the merchant refuses the order', async () => {
+  test('it should log a warning with the merchant status, the message of its refusal, and how long the hook took, when the merchant refuses the order', async () => {
     // Arrange
     const setup = purchaseOrderSetup();
-    vi.mocked(setup.merchantClient.post).mockRejectedValue(new MerchantRefusalError(422, 'SKU-1 is discontinued'));
+    vi.mocked(setup.merchantClient.post).mockRejectedValue(
+      new MerchantRefusalError(422, {
+        errors: [{ code: 'Discontinued', message: 'SKU-1 is discontinued' }],
+        shippingAddress: { streetName: 'Main Street' },
+      }),
+    );
 
     // Act
     await expect(servicePurchaseOrder(setup).createPurchaseOrder(aCorePurchaseOrder())).rejects.toBeInstanceOf(
@@ -1312,9 +1335,14 @@ describe('PunchoutService.createPurchaseOrder', () => {
 
     // Assert
     expect(setup.logger.warn).toHaveBeenCalledWith(
-      { durationMs: expect.any(Number), status: 422, response: 'SKU-1 is discontinued' },
+      {
+        durationMs: expect.any(Number),
+        status: 422,
+        refusal: { code: 'Discontinued', message: 'SKU-1 is discontinued' },
+      },
       'The order hook refused the purchase order',
     );
+    expect(JSON.stringify(vi.mocked(setup.logger.warn).mock.calls)).not.toContain('Main Street');
   });
 
   test('it should log a warning with how long the hook took when the merchant fails', async () => {
@@ -1352,7 +1380,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
     ['a text', 'SO-1'],
     ['an id that is not a text', { id: 4512 }],
   ])(
-    'it should fail as a general error that says the order could not be created, log the answer and delete the new cart when the order hook answers %s',
+    'it should fail as a general error that says the order could not be created, log a warning without the answer and delete the new cart when the order hook answers %s',
     async (_case, answer) => {
       // Arrange
       const setup = purchaseOrderSetup();
@@ -1367,7 +1395,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
         message: 'The order could not be created',
       });
       expect(setup.logger.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ poNumber: 'PO-123', cartId: NEW_CART_ID, answer }),
+        { poNumber: 'PO-123', cartId: NEW_CART_ID, durationMs: expect.any(Number) },
         'The order hook answered something that is not a commercetools order',
       );
       expect(setup.cartApi.delete).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_CART_ID }));
@@ -1437,7 +1465,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
     const act = servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
+    await expect(act).rejects.toMatchObject({ code: 'OutOfStock' });
     expect(setup.logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ cartId: NEW_CART_ID }),
       expect.stringContaining('could not be deleted'),
@@ -1466,7 +1494,7 @@ describe('PunchoutService.createPurchaseOrder', () => {
     const act = servicePurchaseOrder(setup, hookOffConfig()).createPurchaseOrder(aCorePurchaseOrder());
 
     // Assert
-    await expect(act).rejects.toMatchObject({ message: 'Out of stock' });
+    await expect(act).rejects.toMatchObject({ code: 'OutOfStock' });
     expect(setup.cartApi.delete).not.toHaveBeenCalled();
     expect(setup.logger.warn).not.toHaveBeenCalled();
   });

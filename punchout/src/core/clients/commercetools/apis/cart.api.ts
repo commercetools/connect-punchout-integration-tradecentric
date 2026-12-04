@@ -33,14 +33,14 @@ export interface CartApi {
    * The cart with an id.
    *
    * @throws ErrorNotFound when no cart has the id.
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   get(id: string): Promise<Cart>;
 
   /**
    * Creates a cart and answers it.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   create(draft: CartDraft): Promise<Cart>;
 
@@ -49,7 +49,7 @@ export interface CartApi {
    * commercetools answers that the version is outdated, the cart is fetched again and the same actions are applied at its
    * current version, a few times. Set it only for actions that do not depend on what the cart held when it was fetched.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error,
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error,
    * the conflict included when it persists.
    */
   update(cart: VersionedCart, actions: CartUpdateAction[], options?: CartUpdateOptions): Promise<Cart>;
@@ -57,7 +57,7 @@ export interface CartApi {
   /**
    * Deletes a cart at its version.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   delete(cart: VersionedCart): Promise<void>;
 }

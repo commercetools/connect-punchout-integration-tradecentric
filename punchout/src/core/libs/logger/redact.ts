@@ -1,3 +1,5 @@
+import { describeError } from '@core/libs/errors/describe-error.js';
+
 export const REDACTED = '[REDACTED]';
 
 /**
@@ -29,8 +31,9 @@ const EMAIL_ADDRESS = /[^\s@'"<>,;()]+@[^\s@'"<>,;()]+\.[^\s@'"<>,;()]+/g;
 export const maskEmail = (email: string): string => `${email.slice(0, Math.min(3, Math.floor(email.length / 2)))}***`;
 
 /**
- * Copies a log entry with every credential replaced by `[REDACTED]`, at any depth and inside arrays, and every email
- * address inside a text masked the same way. The original entry is left untouched.
+ * Copies a log entry with every credential replaced by `[REDACTED]`, at any depth and inside arrays, every email
+ * address inside a text masked the same way, and every error replaced by its description. The original entry is left
+ * untouched.
  *
  * @param entry the fields of a log line.
  * @param extraKeys keys to redact on top of the defaults, such as `email`.
@@ -53,6 +56,10 @@ const redactValue = (value: unknown, keys: Set<string>): unknown => {
     return value.replace(EMAIL_ADDRESS, REDACTED);
   }
 
+  if (value instanceof Error) {
+    return redactValue(describeError(value), keys);
+  }
+
   if (!isPlainObject(value)) {
     return value;
   }
@@ -63,7 +70,8 @@ const redactValue = (value: unknown, keys: Set<string>): unknown => {
 };
 
 /**
- * True for object literals, false for errors, dates and other class instances, which are logged as they are.
+ * True for object literals, false for errors, dates and other class instances. Errors are logged by their description,
+ * which leaves out the request and the response of an HTTP error; any other class instance is logged as it is.
  */
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;

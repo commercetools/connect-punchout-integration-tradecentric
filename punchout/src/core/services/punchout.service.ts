@@ -158,7 +158,7 @@ export class PunchoutService {
    * @throws ErrorInvalidInput when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
    * @throws ErrorGeneral when the order hook answers something that is not a commercetools order.
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   async createPurchaseOrder(order: PurchaseOrder): Promise<PurchaseOrderResult> {
     const logContext = {
@@ -283,8 +283,9 @@ export class PunchoutService {
 
   /**
    * Calls the customer hook, when it is configured, with the customer the connector could not find. The hook picks or
-   * creates the commercetools customer, and responds with it, or at least its id. A refusal or a response without a
-   * customer id is logged as the merchant sent it, and never answered to the caller.
+   * creates the commercetools customer, and responds with it, or at least its id. Of a refusal only the status, code and
+   * message are logged; of a response without a customer id, nothing, since it can carry the customer's name, addresses
+   * and phone. Neither is answered to the caller.
    *
    * @returns the id of the commercetools customer the merchant picked, or undefined when the hook is not configured or
    * responds without a customer id.
@@ -312,7 +313,7 @@ export class PunchoutService {
 
         if (error instanceof MerchantRefusalError) {
           getLogger().warn(
-            { durationMs, status: error.status, response: error.body },
+            { durationMs, status: error.status, refusal: error.summary },
             'The customer hook refused the customer',
           );
 
@@ -327,7 +328,7 @@ export class PunchoutService {
     const durationMs = Date.now() - startedAt;
 
     if (typeof merchantCustomer?.id !== 'string') {
-      getLogger().warn({ durationMs, response: merchantCustomer }, 'The customer hook responded without a customer id');
+      getLogger().warn({ durationMs }, 'The customer hook responded without a customer id');
 
       return undefined;
     }
@@ -539,11 +540,11 @@ export class PunchoutService {
    *
    * @param url the order hook URL.
    * @returns the commercetools order the merchant created.
-   * @throws ErrorInvalidInput when the merchant refuses the order with a 4xx. The merchant's response is logged, never
-   * answered to the caller.
+   * @throws ErrorInvalidInput when the merchant refuses the order with a 4xx. Only the code and message of the merchant's
+   * response are logged, and nothing of it is answered to the caller.
    * @throws ErrorBadGateway when the merchant fails.
    * @throws ErrorGeneral when the merchant answers something that is not a commercetools order, so the order may not
-   * exist. The answer is logged, never passed on.
+   * exist. The answer is neither logged, since it can carry the buyer's addresses, nor passed on.
    */
   private async callOrderHook(url: string, request: OrderHookRequest): Promise<Order> {
     const startedAt = Date.now();
@@ -555,7 +556,7 @@ export class PunchoutService {
 
       if (error instanceof MerchantRefusalError) {
         getLogger().warn(
-          { durationMs, status: error.status, response: error.body },
+          { durationMs, status: error.status, refusal: error.summary },
           'The order hook refused the purchase order',
         );
 
@@ -571,7 +572,7 @@ export class PunchoutService {
 
     if (!isOrder(merchantOrder)) {
       getLogger().warn(
-        { poNumber: request.purchaseOrder.poNumber, cartId: request.cartId, durationMs, answer: merchantOrder },
+        { poNumber: request.purchaseOrder.poNumber, cartId: request.cartId, durationMs },
         'The order hook answered something that is not a commercetools order',
       );
 
@@ -586,7 +587,7 @@ export class PunchoutService {
   /**
    * Creates the order from the new cart, at the version it has now.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   private async createOrderFromCart(cart: Cart): Promise<Order> {
     return this.commercetoolsClient.order.createFromCart({ id: cart.id, version: cart.version });

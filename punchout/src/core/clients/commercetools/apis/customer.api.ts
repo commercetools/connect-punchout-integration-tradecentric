@@ -13,14 +13,14 @@ export interface CustomerApi {
   /**
    * The customer whose id or key is the given text, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   findByIdOrKey(idOrKey: string): Promise<Customer | undefined>;
 
   /**
    * The customer with an email, compared without case, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   findByEmail(email: string): Promise<Customer | undefined>;
 }
@@ -36,7 +36,9 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
   async findByIdOrKey(idOrKey: string): Promise<Customer | undefined> {
     const quoted = this.quotePredicateText(idOrKey);
     const where = UUID.test(idOrKey) ? `id=${quoted} or key=${quoted}` : `key=${quoted}`;
-    const page = await this.executeRequest(this.root.customers().get({ queryArgs: { where, limit: 1 } }));
+    const page = await this.executeRequest(
+      this.root.customers().get({ queryArgs: { where, limit: 1, withTotal: false } }),
+    );
 
     const customer = page.results[0];
 
@@ -48,9 +50,13 @@ export class DefaultCustomerApi extends CommercetoolsBaseApi implements Customer
    */
   async findByEmail(email: string): Promise<Customer | undefined> {
     const page = await this.executeRequest(
-      this.root
-        .customers()
-        .get({ queryArgs: { where: `lowercaseEmail=${this.quotePredicateText(email.toLowerCase())}`, limit: 1 } }),
+      this.root.customers().get({
+        queryArgs: {
+          where: `lowercaseEmail=${this.quotePredicateText(email.toLowerCase())}`,
+          limit: 1,
+          withTotal: false,
+        },
+      }),
     );
 
     const customer = page.results[0];

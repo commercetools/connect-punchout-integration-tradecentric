@@ -166,10 +166,13 @@ npx @redocly/cli lint docs/openapi.yaml
 | `MERCHANT_ERROR_URL` | | Merchant page that explains why a punchout session could not open. The connector appends `?error=<type>` (`unknown_buyer`, `missing_buyer_identity`, `buyer_refused`, `unknown_error`). Must be HTTPS |
 | `MERCHANT_CUSTOMER_HOOK_URL` | | Optional. The [customer hook](docs/openapi.yaml). Must be HTTPS |
 | `MERCHANT_ORDER_HOOK_URL` | | Optional. The [order hook](docs/openapi.yaml). Must be HTTPS |
+| `MERCHANT_TIMEOUT_MS` | | Optional. How long a call to a merchant hook may take, 30000 by default, between 1 and 60000 |
 | `ORDER_CUSTOM_TYPE_KEY` | | Optional, `punchout-tradecentric-order-details` by default. The key of the custom type for orders that keeps the TradeCentric order id and session id, and that types the cart a purchase order becomes. The post-deploy script creates it, or adds the missing fields when it exists, so you can use your own order type. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_MAX_CART_AGE_DAYS` | | Optional. How many days after its creation a transferred cart still accepts a changed price in its purchase order, 60 by default, and a whole number of at least 1. A cart's custom field `purchaseOrderMaxAgeDays` replaces it for that cart. See [Purchase order](#3-purchase-order) |
 | `PURCHASE_ORDER_ACCEPTED_ISSUES` | | Optional. The issues of a purchase order the connector accepts when there is no order hook, separated by commas. `lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod` by default. The list replaces the default, and the hook decides when there is one. See [Purchase order](#3-purchase-order) for the issues, the only ones the list accepts |
 | `TRADECENTRIC_API_URL` | | TradeCentric's API, `https://connect.tradecentric.com` by default, or `https://stage-connect.tradecentric.com` for the sandbox. The return cart goes here too, at the path `/gateway/link/api/id/<session id>`. Must be HTTPS |
+| `TRADECENTRIC_TIMEOUT_MS` | | Optional. How long a call to TradeCentric may take, 30000 by default, between 1 and 60000 |
+| `LOG_LEVEL` | | Optional. The lowest level the connector logs: `error`, `warn`, `info` or `debug`. `info` by default |
 | `MERCHANT_INBOUND_API_KEY` | yes | Key the merchant system sends to the connector in the `x-api-key` header. At least 32 base64url characters |
 | `MERCHANT_OUTBOUND_HMAC_KEY` | yes | Key the connector signs its calls to the merchant system with. At least 32 base64url characters |
 | `TRADECENTRIC_INBOUND_API_KEY` | yes | Key TradeCentric sends to the connector in the `x-api-key` header. At least 32 base64url characters |

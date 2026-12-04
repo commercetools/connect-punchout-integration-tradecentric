@@ -136,7 +136,9 @@ describe('createServer', () => {
       errors: [{ code: 'General', message: 'Internal server error' }],
     });
     expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ error: expect.any(Error) }),
+      expect.objectContaining({
+        error: expect.objectContaining({ code: 'General', cause: expect.objectContaining({ name: 'Error' }) }),
+      }),
       expect.any(String),
     );
   });

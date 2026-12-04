@@ -9,14 +9,14 @@ export interface OrderApi {
   /**
    * The order with a purchase order number, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   findByPurchaseOrderNumber(purchaseOrderNumber: string): Promise<Order | undefined>;
 
   /**
    * Creates an order from a cart at its version, with an order number when one is given.
    *
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    */
   createFromCart(cart: VersionedCart, orderNumber?: string): Promise<Order>;
 }
@@ -30,9 +30,13 @@ export class DefaultOrderApi extends CommercetoolsBaseApi implements OrderApi {
    */
   async findByPurchaseOrderNumber(purchaseOrderNumber: string): Promise<Order | undefined> {
     const page = await this.executeRequest(
-      this.root
-        .orders()
-        .get({ queryArgs: { where: `purchaseOrderNumber=${this.quotePredicateText(purchaseOrderNumber)}`, limit: 1 } }),
+      this.root.orders().get({
+        queryArgs: {
+          where: `purchaseOrderNumber=${this.quotePredicateText(purchaseOrderNumber)}`,
+          limit: 1,
+          withTotal: false,
+        },
+      }),
     );
 
     return page.results[0];

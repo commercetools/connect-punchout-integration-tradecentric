@@ -173,7 +173,7 @@ describe('POST /tradecentric/punchout-sessions', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({
       start_url: 'https://shop.test/punchout/error?error=unknown_error',
-      message: 'Unknown buyer',
+      message: 'The punchout session could not be created',
     });
   });
 
@@ -284,7 +284,7 @@ describe('POST /tradecentric/purchase-orders', () => {
     expect(response.json()).toEqual({ error: 'SKU 45L017 is discontinued' });
   });
 
-  test("it should answer a commercetools error in TradeCentric's format, with commercetools' status", async () => {
+  test("it should answer a commercetools error in TradeCentric's format, with commercetools' status and a message of the connector", async () => {
     // Arrange
     const { server, punchoutService } = await app();
     vi.mocked(punchoutService.createPurchaseOrder).mockRejectedValue(
@@ -304,7 +304,27 @@ describe('POST /tradecentric/purchase-orders', () => {
 
     // Assert
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ error: 'Some line items are out of stock' });
+    expect(response.json()).toEqual({ error: 'commercetools refused the request' });
+  });
+
+  test("it should answer a 5xx in TradeCentric's format with a generic message", async () => {
+    // Arrange
+    const { server, punchoutService } = await app();
+    vi.mocked(punchoutService.createPurchaseOrder).mockRejectedValue(
+      new CommercetoolsApiError({ statusCode: 500, body: { message: 'boom' } }),
+    );
+
+    // Act
+    const response = await server.inject({
+      method: 'POST',
+      url: '/tradecentric/purchase-orders',
+      headers: auth,
+      payload: aPurchaseOrder(),
+    });
+
+    // Assert
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: 'Internal server error' });
   });
 
   test('it should refuse an order without lines', async () => {

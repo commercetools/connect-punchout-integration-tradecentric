@@ -44,7 +44,7 @@ export abstract class CommercetoolsBaseApi {
    * @param request the platform SDK request to run.
    * @param notFound the resource a single-resource lookup names, so a 404 becomes an ErrorNotFound.
    * @throws ErrorNotFound when `notFound` is given and commercetools answers 404.
-   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
    * @throws ErrorGatewayTimeout when the call times out.
    * @throws ErrorBadGateway when the connection fails.
    * @throws ErrorGeneral when the call fails for any other reason.

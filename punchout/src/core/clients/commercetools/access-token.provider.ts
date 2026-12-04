@@ -1,5 +1,6 @@
 import { getCommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { convertTransportError } from '@core/clients/commercetools/errors/transport-error.js';
+import { readJson } from '@core/libs/http/read-json.js';
 
 export type AccessTokenProviderOpts = {
   authUrl: string;
@@ -45,6 +46,7 @@ export class AccessTokenProvider {
    *
    * @throws CommercetoolsApiError with the auth server's code, message and status when it refuses the credentials.
    * @throws ErrorGatewayTimeout, ErrorBadGateway or ErrorGeneral when the auth server does not answer.
+   * @throws ErrorBadGateway when the auth server answers a body that is not JSON.
    */
   async getToken(): Promise<string> {
     if (this.token && this.now() < this.token.expiresAt - EXPIRY_MARGIN_MS) {
@@ -86,7 +88,7 @@ export class AccessTokenProvider {
       throw await getCommercetoolsApiError(response);
     }
 
-    const json = (await response.json()) as { access_token: string; expires_in: number };
+    const json = await readJson<{ access_token: string; expires_in: number }>(response, 'commercetools auth server');
 
     return { value: json.access_token, expiresAt: this.now() + json.expires_in * 1000 };
   }

@@ -111,11 +111,11 @@ describe('DefaultCustomerApi.findByIdOrKey', () => {
 describe('DefaultCustomerApi.findByEmail', () => {
   test('it should look the customer up by its lowercased email', async () => {
     // Arrange
-    const wheres: (string | null)[] = [];
+    const queries: URLSearchParams[] = [];
     server.use(
       tokenEndpoint().handler,
       http.get(CUSTOMERS, ({ request }) => {
-        wheres.push(new URL(request.url).searchParams.get('where'));
+        queries.push(new URL(request.url).searchParams);
 
         return HttpResponse.json({ results: [aCustomer], count: 1, offset: 0, limit: 1 });
       }),
@@ -126,7 +126,8 @@ describe('DefaultCustomerApi.findByEmail', () => {
 
     // Assert
     expect(customer?.id).toBe('cus-1');
-    expect(wheres).toEqual(['lowercaseEmail="contact@buyer.com"']);
+    expect(queries.map((query) => query.get('where'))).toEqual(['lowercaseEmail="contact@buyer.com"']);
+    expect(queries.map((query) => query.get('withTotal'))).toEqual(['false']);
   });
 
   test('it should answer undefined when no customer has the email', async () => {

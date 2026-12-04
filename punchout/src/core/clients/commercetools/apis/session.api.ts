@@ -3,6 +3,7 @@ import { getCommercetoolsApiError } from '@core/clients/commercetools/errors/com
 import { convertTransportError } from '@core/clients/commercetools/errors/transport-error.js';
 import type { Session, SessionDraft, SessionUpdateAction } from '@core/clients/commercetools/types/session.type.js';
 import { ErrorNotFound } from '@core/libs/errors/app.error.js';
+import { readJson } from '@core/libs/http/read-json.js';
 
 /**
  * The commercetools Session API, as the rest of the connector depends on it.
@@ -93,7 +94,7 @@ export class DefaultSessionApi implements SessionApi {
       throw await getCommercetoolsApiError(response);
     }
 
-    return (await response.json()) as Session;
+    return readJson<Session>(response, 'commercetools Session API');
   }
 
   /**

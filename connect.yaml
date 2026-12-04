@@ -39,6 +39,18 @@ deployAs:
           description: Optional. Differences between a purchase order and its cart that the connector accepts when there is no order hook, separated by commas. Any other difference refuses the purchase order. Options are lineItemPriceMismatch, lineItemQuantityMismatch, lineItemRemoved, lineItemAdded, missingShippingAddress and missingShippingMethod. The list replaces the default. Ignored when there is an order hook, which decides
           required: false
           default: lineItemPriceMismatch,lineItemQuantityMismatch,lineItemRemoved,missingShippingMethod
+        - key: MERCHANT_TIMEOUT_MS
+          description: Optional. How long a call to a merchant hook may take, in milliseconds, between 1 and 60000
+          required: false
+          default: "30000"
+        - key: TRADECENTRIC_TIMEOUT_MS
+          description: Optional. How long a call to TradeCentric may take, in milliseconds, between 1 and 60000
+          required: false
+          default: "30000"
+        - key: LOG_LEVEL
+          description: Optional. The lowest level the connector logs, one of error, warn, info and debug
+          required: false
+          default: info
       securedConfiguration:
         - key: MERCHANT_INBOUND_API_KEY
           description: Key the merchant's systems send to call the connector (at least 32 base64url characters)

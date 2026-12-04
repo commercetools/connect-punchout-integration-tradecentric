@@ -155,7 +155,9 @@ const authMiddleware =
   };
 
 /**
- * Builds the platform SDK root on the shared token, the correlation id and the caller's middlewares.
+ * Builds the platform SDK root on the shared token, the correlation id and the caller's middlewares. The SDK errors
+ * leave the request out, since its URI and body can carry buyer data, such as an email in a query predicate or the
+ * addresses of a cart draft.
  */
 const createRoot = (opts: CommercetoolsClientOpts, tokens: AccessTokenProvider): ByProjectKeyRequestBuilder => {
   const builder = new ClientBuilder()
@@ -171,6 +173,7 @@ const createRoot = (opts: CommercetoolsClientOpts, tokens: AccessTokenProvider):
       httpClient: fetch,
       enableRetry: true,
       maskSensitiveHeaderData: true,
+      includeRequestInErrorResponse: false,
       ...(opts.retry ? { retryConfig: opts.retry } : {}),
     })
     .build();

@@ -44,7 +44,9 @@ export class DefaultCustomTypeApi extends CommercetoolsBaseApi implements Custom
    */
   async findByKey(key: string): Promise<Type | undefined> {
     const page = await this.executeRequest(
-      this.root.types().get({ queryArgs: { where: `key=${this.quotePredicateText(key)}`, limit: 1 } }),
+      this.root
+        .types()
+        .get({ queryArgs: { where: `key=${this.quotePredicateText(key)}`, limit: 1, withTotal: false } }),
     );
 
     return page.results[0];

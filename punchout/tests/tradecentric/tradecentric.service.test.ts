@@ -123,10 +123,11 @@ describe('TradeCentricService.createPunchoutSession', () => {
     });
   });
 
-  test('it should answer any other error core throws as a failed session, with its message', async () => {
+  test('it should answer any other error core throws as a failed session, with a fixed message', async () => {
     // Arrange
     const { punchoutService, service: tradeCentric } = service();
-    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(new Error('boom'));
+    const error = new SyntaxError('Unexpected token < in JSON at position 0');
+    vi.mocked(punchoutService.createPunchoutSession).mockRejectedValue(error);
     const request = Value.Parse(TradeCentricPunchoutSessionDraft, aSandboxSetupRequest());
 
     // Act
@@ -135,8 +136,9 @@ describe('TradeCentricService.createPunchoutSession', () => {
     // Assert
     await expect(act).rejects.toMatchObject({
       constructor: ErrorCreatePunchoutSession,
-      message: 'boom',
+      message: 'The punchout session could not be created',
       errorUrl: 'https://shop.test/punchout/error?error=unknown_error',
+      cause: error,
     });
   });
 

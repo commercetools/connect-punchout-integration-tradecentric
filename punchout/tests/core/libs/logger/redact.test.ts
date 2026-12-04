@@ -78,6 +78,21 @@ describe('redactSecrets', () => {
       details: [{ reason: `no account for ${REDACTED}, try again` }],
     });
   });
+
+  test('it should replace an error by its description, without the request of an HTTP error', () => {
+    // Arrange
+    const sdkError = Object.assign(new Error('URI not found'), {
+      statusCode: 500,
+      uri: '/customers?where=lowercaseEmail%3D%22jane%40acme.test%22',
+      originalRequest: { body: { shippingAddress: { firstName: 'Jane', streetName: 'Main Street' } } },
+    });
+
+    // Act
+    const redacted = redactSecrets({ error: sdkError });
+
+    // Assert
+    expect(redacted).toEqual({ error: { name: 'Error', statusCode: 500 } });
+  });
 });
 
 describe('maskEmail', () => {

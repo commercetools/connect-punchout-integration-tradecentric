@@ -30,9 +30,13 @@ export class DefaultOrderApi extends CommercetoolsBaseApi implements OrderApi {
    */
   async findByPurchaseOrderNumber(purchaseOrderNumber: string): Promise<Order | undefined> {
     const page = await this.executeRequest(
-      this.root
-        .orders()
-        .get({ queryArgs: { where: `purchaseOrderNumber=${this.quotePredicateText(purchaseOrderNumber)}`, limit: 1 } }),
+      this.root.orders().get({
+        queryArgs: {
+          where: `purchaseOrderNumber=${this.quotePredicateText(purchaseOrderNumber)}`,
+          limit: 1,
+          withTotal: false,
+        },
+      }),
     );
 
     return page.results[0];

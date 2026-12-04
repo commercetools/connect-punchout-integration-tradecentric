@@ -44,7 +44,7 @@ export class AccessTokenProvider {
   /**
    * A valid access token, from the cache or from the auth server.
    *
-   * @throws CommercetoolsApiError with the auth server's code and status when it refuses the credentials.
+   * @throws CommercetoolsApiError with the auth server's code, message and status when it refuses the credentials.
    * @throws ErrorGatewayTimeout, ErrorBadGateway or ErrorGeneral when the auth server does not answer.
    * @throws ErrorBadGateway when the auth server answers a body that is not JSON.
    */

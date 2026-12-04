@@ -24,38 +24,23 @@ export type CommercetoolsHttpError = {
 };
 
 /**
- * The message the connector answers for each status commercetools can give. commercetools' own message is never
- * answered, since it can quote a value of the request, such as the duplicated value of a `DuplicateField` error.
- */
-const MESSAGES: Record<number, string> = {
-  400: 'commercetools refused the request',
-  401: 'commercetools refused the credentials of the connector',
-  403: 'commercetools refused the permissions of the connector',
-  404: 'commercetools did not find the resource',
-  409: 'The resource was modified concurrently in commercetools',
-  429: 'commercetools refused the request because of its rate limit',
-};
-
-/**
- * The message the connector answers for a commercetools error status.
- */
-const toMessage = (statusCode: number): string =>
-  MESSAGES[statusCode] ?? (statusCode >= 500 ? 'commercetools failed' : 'commercetools refused the request');
-
-/**
- * A commercetools API that answered with an error status. It keeps commercetools' error code and HTTP status, so the
- * caller gets the kind of error commercetools gave, with a message the connector owns. commercetools' message and the
- * whole `errors` array are logged, never answered.
+ * A commercetools API that answered with an error status. It keeps commercetools' own error code, message and HTTP
+ * status, so the caller gets the error commercetools gave; the whole `errors` array is logged.
  */
 export class CommercetoolsApiError extends AppError {
   /**
    * @param error the failed call, with the status and the commercetools error response.
    */
   constructor(error: CommercetoolsHttpError, options: AppErrorOptions = {}) {
-    super(error.body?.errors?.[0]?.code ?? 'General', error.statusCode, toMessage(error.statusCode), {
-      ...options,
-      privateFields: { ...options.privateFields, message: error.body?.message, errors: error.body?.errors },
-    });
+    super(
+      error.body?.errors?.[0]?.code ?? 'General',
+      error.statusCode,
+      error.body?.message ?? error.message ?? `commercetools answered with status ${error.statusCode}`,
+      {
+        ...options,
+        privateFields: { ...options.privateFields, errors: error.body?.errors },
+      },
+    );
   }
 }
 

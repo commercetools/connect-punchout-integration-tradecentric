@@ -93,7 +93,7 @@ describe('DefaultOrderApi.findByPurchaseOrderNumber', () => {
     expect(order).toBeUndefined();
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -108,8 +108,7 @@ describe('DefaultOrderApi.findByPurchaseOrderNumber', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 500,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });
@@ -154,7 +153,7 @@ describe('DefaultOrderApi.createFromCart', () => {
     expect(bodies).toEqual([{ cart: { typeId: 'cart', id: 'cart-2' }, version: 4 }]);
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools refuses the cart", async () => {
+  test("it should keep commercetools' error when commercetools refuses the cart", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -169,12 +168,11 @@ describe('DefaultOrderApi.createFromCart', () => {
       constructor: CommercetoolsApiError,
       code: 'OutOfStock',
       httpStatus: 400,
-      message: 'commercetools refused the request',
-      privateFields: expect.objectContaining({ message: 'Some line items are out of stock' }),
+      message: 'Some line items are out of stock',
     });
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -189,8 +187,7 @@ describe('DefaultOrderApi.createFromCart', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 503,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });

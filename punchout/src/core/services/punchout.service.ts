@@ -158,7 +158,7 @@ export class PunchoutService {
    * @throws ErrorInvalidInput when the order hook refuses the order.
    * @throws ErrorBadGateway when the order hook fails.
    * @throws ErrorGeneral when the order hook answers something that is not a commercetools order.
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   async createPurchaseOrder(order: PurchaseOrder): Promise<PurchaseOrderResult> {
     const logContext = {
@@ -587,7 +587,7 @@ export class PunchoutService {
   /**
    * Creates the order from the new cart, at the version it has now.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   private async createOrderFromCart(cart: Cart): Promise<Order> {
     return this.commercetoolsClient.order.createFromCart({ id: cart.id, version: cart.version });

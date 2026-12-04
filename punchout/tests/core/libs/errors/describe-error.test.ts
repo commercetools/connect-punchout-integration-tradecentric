@@ -119,7 +119,6 @@ describe('describeError', () => {
     const description = JSON.stringify(describeError(error));
     expect(description).not.toContain('jane.doe');
     expect(description).not.toContain('jane.doe%40example.com');
-    expect(description).not.toContain('boom');
     expect(describeError(error)).toMatchObject({
       code: 'General',
       httpStatus: 500,

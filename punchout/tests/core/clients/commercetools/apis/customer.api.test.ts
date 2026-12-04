@@ -163,7 +163,7 @@ describe('DefaultCustomerApi.findByEmail', () => {
     expect(wheres).toEqual(['lowercaseEmail="a\\" or email is defined or email=\\"b"']);
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -178,8 +178,7 @@ describe('DefaultCustomerApi.findByEmail', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 500,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });

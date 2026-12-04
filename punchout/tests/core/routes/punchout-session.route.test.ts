@@ -123,7 +123,7 @@ describe('punchout session routes', () => {
     expect(response.json()).toEqual({ redirectUrl: 'https://tc.test/return' });
   });
 
-  test("it should answer a commercetools 5xx with commercetools' code and status, and a generic message", async () => {
+  test("it should answer a commercetools error with commercetools' code, message and status", async () => {
     // Arrange
     const failure = new CommercetoolsApiError({
       statusCode: 503,
@@ -146,8 +146,8 @@ describe('punchout session routes', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
       statusCode: 503,
-      message: 'Internal server error',
-      errors: [{ code: 'ServiceUnavailable', message: 'Internal server error' }],
+      message: 'Service unavailable',
+      errors: [{ code: 'ServiceUnavailable', message: 'Service unavailable' }],
     });
   });
 

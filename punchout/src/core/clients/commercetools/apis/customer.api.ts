@@ -13,14 +13,14 @@ export interface CustomerApi {
   /**
    * The customer whose id or key is the given text, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   findByIdOrKey(idOrKey: string): Promise<Customer | undefined>;
 
   /**
    * The customer with an email, compared without case, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   findByEmail(email: string): Promise<Customer | undefined>;
 }

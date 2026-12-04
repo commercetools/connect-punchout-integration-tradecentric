@@ -1,3 +1,4 @@
+import { CommercetoolsApiError } from '@core/clients/commercetools/errors/commercetools-api.error.js';
 import { AppError, ErrorGeneral, ErrorInvalidInput, ErrorNotFound } from '@core/libs/errors/app.error.js';
 import { describeError } from '@core/libs/errors/describe-error.js';
 import { getLogger } from '@core/libs/logger/get-logger.js';
@@ -18,31 +19,51 @@ export type ErrorResponse = {
 export type ErrorFormatter = (error: AppError) => unknown;
 
 /**
- * The message answered for every error with a 5xx status.
+ * The message a third party gets for every error with a 5xx status.
  */
 export const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 
 /**
- * The message of an error the caller may read: its own message for a client error, which the connector writes for the
- * caller, and a generic one for a 5xx, whose message may come from a system the connector depends on.
+ * The message a third party gets for an error commercetools answered.
+ */
+export const COMMERCETOOLS_ERROR_MESSAGE = 'commercetools refused the request';
+
+/**
+ * The message of an error a third party, such as a punchout gateway, may read. The connector's own client errors keep
+ * their message; an error commercetools answered and any 5xx get a generic one, since their message comes from the
+ * merchant's commercetools project or from a system the connector depends on.
  *
  * @param error the application error to answer.
  */
-export const getPublicMessage = (error: AppError): string =>
-  error.httpStatus >= 500 ? INTERNAL_ERROR_MESSAGE : error.message;
+export const getPublicMessage = (error: AppError): string => {
+  if (error.httpStatus >= 500) {
+    return INTERNAL_ERROR_MESSAGE;
+  }
+
+  return error instanceof CommercetoolsApiError ? COMMERCETOOLS_ERROR_MESSAGE : error.message;
+};
 
 /**
- * Renders an application error in the commercetools error format, public fields included.
+ * Renders an application error in the commercetools error format with the given message, public fields included.
  */
-const toResponse: ErrorFormatter = (error: AppError): ErrorResponse => {
-  const message = getPublicMessage(error);
+const toErrorResponse = (error: AppError, message: string): ErrorResponse => ({
+  statusCode: error.httpStatus,
+  message,
+  errors: [{ ...error.fields, code: error.code, message }],
+});
 
-  return {
-    statusCode: error.httpStatus,
-    message,
-    errors: [{ ...error.fields, code: error.code, message }],
-  };
-};
+/**
+ * Renders an application error in the commercetools error format with its own message. For the merchant's systems,
+ * which own the commercetools project the message may come from.
+ */
+const toResponse: ErrorFormatter = (error: AppError): ErrorResponse => toErrorResponse(error, error.message);
+
+/**
+ * Renders an application error in the commercetools error format with the message of `getPublicMessage`. For the routes
+ * a third party, such as a punchout gateway, calls.
+ */
+export const toPublicResponse: ErrorFormatter = (error: AppError): ErrorResponse =>
+  toErrorResponse(error, getPublicMessage(error));
 
 /**
  * Turns whatever a handler threw into an application error. Client errors Fastify raises, such as a content type it
@@ -70,12 +91,12 @@ const toAppError = (error: FastifyError | Error): AppError => {
 
 /**
  * Builds the Fastify error handler: logs every error with its private fields and answers it, by default in the
- * commercetools error format. Client errors are logged as warnings, with the description of their causes when they
- * have any; 5xx errors are logged as errors, with the
- * description of the error and its causes, and answered with a generic message, so no message of a system the connector
- * depends on reaches the caller. A gateway's own format must answer `getPublicMessage` for the same reason.
+ * commercetools error format with its own message, for the merchant's systems. Client errors are logged as warnings,
+ * with the description of their causes when they have any; 5xx errors are logged as errors, with the description of
+ * the error and its causes. Unexpected errors are answered as a generic 500, so their message never reaches the caller.
  *
- * @param format the response body; a gateway passes its own format for its routes.
+ * @param format the response body; the routes a third party calls pass `toPublicResponse` or a format of their own
+ * built on `getPublicMessage`.
  */
 export const createErrorHandler =
   (format: ErrorFormatter = toResponse) =>

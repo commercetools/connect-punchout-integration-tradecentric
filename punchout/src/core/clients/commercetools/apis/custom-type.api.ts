@@ -16,21 +16,21 @@ export interface CustomTypeApi {
   /**
    * The custom type with a key, or undefined when there is none.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   findByKey(key: string): Promise<Type | undefined>;
 
   /**
    * Creates a custom type.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   create(draft: TypeDraft): Promise<Type>;
 
   /**
    * Adds a field definition to a custom type at its version.
    *
-   * @throws CommercetoolsApiError with commercetools' code and status when commercetools answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when commercetools answers an error.
    */
   addFieldDefinition(type: VersionedType, fieldDefinition: FieldDefinition): Promise<Type>;
 }

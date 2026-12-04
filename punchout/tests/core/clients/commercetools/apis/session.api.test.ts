@@ -145,7 +145,7 @@ describe('DefaultSessionApi.get', () => {
     expect(session).toEqual(aSession());
   });
 
-  test("it should keep the Session API's code and status, and log its message, when it fails", async () => {
+  test("it should keep the Session API's error when it fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -160,8 +160,7 @@ describe('DefaultSessionApi.get', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 503,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });

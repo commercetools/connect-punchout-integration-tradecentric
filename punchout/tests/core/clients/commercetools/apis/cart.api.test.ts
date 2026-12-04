@@ -69,7 +69,7 @@ describe('DefaultCartApi.get', () => {
     await expect(act).rejects.toMatchObject({ constructor: ErrorNotFound, code: 'ResourceNotFound', httpStatus: 404 });
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -84,8 +84,7 @@ describe('DefaultCartApi.get', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 500,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 
@@ -125,7 +124,7 @@ describe('DefaultCartApi.create', () => {
     expect(bodies).toEqual([{ currency: 'USD', lineItems: [{ sku: 'SKU-1', quantity: 2 }] }]);
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools refuses the draft", async () => {
+  test("it should keep commercetools' error when commercetools refuses the draft", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -140,12 +139,11 @@ describe('DefaultCartApi.create', () => {
       constructor: CommercetoolsApiError,
       code: 'InvalidOperation',
       httpStatus: 400,
-      message: 'commercetools refused the request',
-      privateFields: expect.objectContaining({ message: "The country 'XX' is not supported" }),
+      message: "The country 'XX' is not supported",
     });
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -160,8 +158,7 @@ describe('DefaultCartApi.create', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 500,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });
@@ -188,7 +185,7 @@ describe('DefaultCartApi.update', () => {
     expect(bodies).toEqual([{ version: 3, actions }]);
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools refuses the actions", async () => {
+  test("it should keep commercetools' error when commercetools refuses the actions", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -203,8 +200,7 @@ describe('DefaultCartApi.update', () => {
       constructor: CommercetoolsApiError,
       code: 'InvalidOperation',
       httpStatus: 400,
-      message: 'commercetools refused the request',
-      privateFields: expect.objectContaining({ message: 'No line item li-9' }),
+      message: 'No line item li-9',
     });
   });
 });
@@ -316,7 +312,7 @@ describe('DefaultCartApi.delete', () => {
     expect(versions).toEqual(['5']);
   });
 
-  test("it should keep commercetools' code and status, and log its message, when commercetools fails", async () => {
+  test("it should keep commercetools' error when commercetools fails", async () => {
     // Arrange
     server.use(
       tokenEndpoint().handler,
@@ -331,8 +327,7 @@ describe('DefaultCartApi.delete', () => {
       constructor: CommercetoolsApiError,
       code: 'General',
       httpStatus: 500,
-      message: 'commercetools failed',
-      privateFields: expect.objectContaining({ message: 'boom' }),
+      message: 'boom',
     });
   });
 });

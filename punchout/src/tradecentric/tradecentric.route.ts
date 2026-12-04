@@ -20,7 +20,7 @@ export type TradeCentricRouteOptions = {
 
 /**
  * A session error as TradeCentric expects it: the merchant's error page as `start_url` when the session cannot be created,
- * and always a `message` for support, generic for a 5xx.
+ * and always a `message` for support, generic for a commercetools error or a 5xx.
  */
 const convertSetupError = (error: AppError): TradeCentricPunchoutSessionDto => {
   if (error instanceof ErrorCreatePunchoutSession) {
@@ -31,7 +31,7 @@ const convertSetupError = (error: AppError): TradeCentricPunchoutSessionDto => {
 };
 
 /**
- * A purchase order error as TradeCentric expects it: an `error` for support, generic for a 5xx.
+ * A purchase order error as TradeCentric expects it: an `error` for support, generic for a commercetools error or a 5xx.
  */
 const convertPurchaseOrderError = (error: AppError): TradeCentricPurchaseOrderDto => ({
   error: getPublicMessage(error),

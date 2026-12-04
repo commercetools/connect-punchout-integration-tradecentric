@@ -49,7 +49,7 @@ export class DefaultSessionApi implements SessionApi {
    * Creates a session.
    *
    * @param draft the metadata to keep, and optionally the cart and the customer.
-   * @throws CommercetoolsApiError with commercetools' code and status when the Session API answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async create(draft: SessionDraft): Promise<Session> {
     return this.send('POST', this.baseUrl, draft);
@@ -59,7 +59,7 @@ export class DefaultSessionApi implements SessionApi {
    * Reads a session, whatever its state.
    *
    * @throws ErrorNotFound when no session has that id.
-   * @throws CommercetoolsApiError with commercetools' code and status when the Session API answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async get(id: string): Promise<Session> {
     return this.send('GET', `${this.baseUrl}/${encodeURIComponent(id)}`, undefined, id);
@@ -69,7 +69,7 @@ export class DefaultSessionApi implements SessionApi {
    * Applies update actions to a session, in order. The Session API takes no version, so the last update wins.
    *
    * @throws ErrorNotFound when no session has that id.
-   * @throws CommercetoolsApiError with commercetools' code and status when the Session API answers an error.
+   * @throws CommercetoolsApiError with commercetools' code, message and status when the Session API answers an error.
    */
   async update(id: string, actions: SessionUpdateAction[]): Promise<Session> {
     return this.send('POST', `${this.baseUrl}/${encodeURIComponent(id)}`, { actions }, id);

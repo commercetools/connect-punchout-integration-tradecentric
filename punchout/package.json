@@ -21,10 +21,10 @@
     "connector:pre-undeploy": "node ./dist/connectors/pre-undeploy.js"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@tsconfig/node24": "24.0.6",
     "@types/node": "24.19.4",
-    "msw": "3.0.8",
+    "msw": "3.0.9",
     "tsc-alias": "1.9.12",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
@@ -34,12 +34,12 @@
     "@commercetools-backend/loggers": "27.17.1",
     "@commercetools/platform-sdk": "9.8.0",
     "@commercetools/ts-client": "5.2.0",
-    "@fastify/request-context": "7.0.5",
+    "@fastify/request-context": "7.0.6",
     "@fastify/type-provider-typebox": "6.3.0",
     "fastify": "5.12.8",
     "fastify-plugin": "6.0.1",
     "logform": "2.7.0",
-    "typebox": "1.4.7",
+    "typebox": "1.4.8",
     "winston": "3.19.0"
   }
 }

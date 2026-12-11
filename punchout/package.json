@@ -31,8 +31,8 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "@commercetools-backend/loggers": "27.17.1",
-    "@commercetools/platform-sdk": "9.8.0",
+    "@commercetools-backend/loggers": "27.18.0",
+    "@commercetools/platform-sdk": "9.9.0",
     "@commercetools/ts-client": "5.2.0",
     "@fastify/request-context": "7.0.5",
     "@fastify/type-provider-typebox": "6.3.0",

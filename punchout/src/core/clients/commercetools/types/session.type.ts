@@ -38,5 +38,4 @@ export type Session = {
  * cart.
  */
 export type SessionUpdateAction =
-  | { action: 'setMetadata'; metadata: Record<string, unknown> }
-  | { action: 'setCart'; cartRef: { id: string } };
+  { action: 'setMetadata'; metadata: Record<string, unknown> } | { action: 'setCart'; cartRef: { id: string } };

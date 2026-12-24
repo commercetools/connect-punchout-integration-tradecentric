@@ -24,7 +24,7 @@
     "@biomejs/biome": "2.6.11",
     "@tsconfig/node24": "24.0.6",
     "@types/node": "24.19.5",
-    "msw": "3.0.11",
+    "msw": "3.0.13",
     "tsc-alias": "1.9.12",
     "tsx": "4.23.16",
     "typescript": "7.0.2",

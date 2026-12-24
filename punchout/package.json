@@ -27,12 +27,12 @@
     "msw": "3.0.11",
     "tsc-alias": "1.9.12",
     "tsx": "4.23.16",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "@commercetools-backend/loggers": "27.19.0",
-    "@commercetools/platform-sdk": "9.9.0",
+    "@commercetools-backend/loggers": "27.20.0",
+    "@commercetools/platform-sdk": "9.11.0",
     "@commercetools/ts-client": "5.2.0",
     "@fastify/request-context": "7.0.6",
     "@fastify/type-provider-typebox": "6.3.1",

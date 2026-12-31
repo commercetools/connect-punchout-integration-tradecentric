@@ -21,10 +21,10 @@
     "connector:pre-undeploy": "node ./dist/connectors/pre-undeploy.js"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@tsconfig/node24": "24.0.6",
     "@types/node": "24.19.5",
-    "msw": "3.0.11",
+    "msw": "3.0.13",
     "tsc-alias": "1.9.12",
     "tsx": "4.23.16",
     "typescript": "7.0.2",
@@ -39,7 +39,7 @@
     "fastify": "5.12.10",
     "fastify-plugin": "6.0.1",
     "logform": "2.7.0",
-    "typebox": "1.4.10",
+    "typebox": "1.4.13",
     "winston": "3.19.0"
   }
 }
